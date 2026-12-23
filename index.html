@@ -5199,24 +5199,26 @@ function updateMediaSession() {
   } else {
     navigator.mediaSession.metadata = null;
   }
-  try { navigator.mediaSession.setActionHandler('play', () => {
-    if (previewSong && !previewPlaying) previewPlay(previewSong); } catch(e) {}
-  });
-  try { navigator.mediaSession.setActionHandler('pause', () => {
-    if (previewPlaying) previewPause(); } catch(e) {}
-  });
-  try { navigator.mediaSession.setActionHandler('previoustrack', () => {
-    document.getElementById('playerPrevBtn').click(); } catch(e) {}
-  });
-  try { navigator.mediaSession.setActionHandler('nexttrack', () => {
-    document.getElementById('playerNextBtn').click(); } catch(e) {}
-  });
-  try { navigator.mediaSession.setActionHandler('stop', () => {
-    previewStop(); } catch(e) {}
-  });
-  try { navigator.mediaSession.setActionHandler('seekto', (details) => {
-    if (details.seekTime != null) previewSeek(details.seekTime / (previewSong?.audioBuffer?.duration || previewSong?.duration || 1)); } catch(e) {}
-  });
+  try {
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (previewSong && !previewPlaying) previewPlay(previewSong);
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (previewPlaying) previewPause();
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', () => {
+      document.getElementById('playerPrevBtn').click();
+    });
+    navigator.mediaSession.setActionHandler('nexttrack', () => {
+      document.getElementById('playerNextBtn').click();
+    });
+    navigator.mediaSession.setActionHandler('stop', () => {
+      previewStop();
+    });
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (details.seekTime != null) previewSeek(details.seekTime / (previewSong?.audioBuffer?.duration || previewSong?.duration || 1));
+    });
+  } catch (e) {}
 }
 
 // Keyboard shortcuts for player
