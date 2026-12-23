@@ -1131,29 +1131,36 @@ function detectBeats(buffer, threshold = 0.5) {
 function estimateBPM(beats) {
   if (beats.length < 4) return 140;
   
-  // Find the most common inter-beat interval (mode)
   const intervals = [];
   for (let i = 1; i < beats.length; i++) {
     const diff = beats[i] - beats[i - 1];
-    if (diff > 0.2 && diff < 2.0) intervals.push(Math.round(diff * 100) / 100);
+    if (diff > 0.15 && diff < 2.0) intervals.push(diff);
   }
   if (intervals.length < 3) return 140;
   
-  // Count interval frequencies
-  const freq = {};
-  let mode = 0.5, maxCount = 0;
-  for (const iv of intervals) {
-    freq[iv] = (freq[iv] || 0) + 1;
-    if (freq[iv] > maxCount) { maxCount = freq[iv]; mode = iv; }
+  // Score a candidate by how many intervals land on it or its 2x/3x/4x multiples
+  const scoreAt = (bpm) => {
+    const period = 60 / bpm;
+    let score = 0;
+    for (const iv of intervals) {
+      const ratio = iv / period;
+      const nearest = Math.round(ratio);
+      if (nearest >= 1 && nearest <= 4) {
+        const err = Math.abs(ratio - nearest);
+        if (err < 0.2) score += 1 - err;
+      }
+    }
+    return score;
+  };
+  
+  // Search every tempo, with a mild prior for the musical 90-180 range
+  let bestBpm = 140, bestScore = -1;
+  for (let bpm = 60; bpm <= 240; bpm++) {
+    const sc = scoreAt(bpm) * (bpm >= 90 && bpm <= 180 ? 1.1 : 1.0);
+    if (sc > bestScore) { bestScore = sc; bestBpm = bpm; }
   }
   
-  let bpm = Math.round(60 / mode);
-  
-  // Correct to 60-200 range
-  while (bpm < 55) bpm *= 2;
-  while (bpm > 200) bpm = Math.round(bpm / 2);
-  
-  return bpm;
+  return bestBpm;
 }
 
 function findFirstStrongBeat(beats, bpm) {
@@ -2649,26 +2656,60 @@ function updateHoldingNotes() {
       
       if (currentTime > note.time + activationWindow) {
         note.missed = true;
-        gameState.combo = 0;
+        if (healthMode !== 'nofail') gameState.combo = 0;
         gameState.judgments.miss++;
-        gameState.health = Math.max(0, gameState.health - 8);
+        if (healthMode === 'sudden') gameState.health = 0;
+        else if (healthMode === 'drain') gameState.health = Math.max(0, gameState.health - 12);
+        else gameState.health = Math.max(0, gameState.health - 8);
         playHitSound('miss');
         gameState.hitEffects.push({ lane: note.lane, label: 'MISS', color: '#ff4d4d', startTime: now, duration: 400, particles: [] });
+        if (gameState.health <= 0) endGame();
       }
       continue;
     }
     
     if (note.activated && note.holding) {
-      // Tick scoring every 100ms
-      if (currentTime - note.lastTickTime >= 0.1) {
-        note.lastTickTime += 0.1;
-        note.tickFlash = 1;
-        gameState.score += 5;
-        gameState.laneGlow[note.lane] = Math.min(1, gameState.laneGlow[note.lane] + 0.3);
+      const nearEnd = note.endTime - currentTime <= 0.05;
+      
+      if (!gameState.activeKeys[note.lane]) {
+        if (!note.graceExpiry) note.graceExpiry = now + holdGracePeriod;
+        if (now >= note.graceExpiry) {
+          note.holding = false;
+          if (nearEnd) {
+            note.completed = true;
+            gameState.score += 200;
+            comboPopScale = 1; scorePopScale = 1;
+            gameState.judgments.marvelous++;
+            gameState.combo++;
+            if (gameState.combo > gameState.maxCombo) gameState.maxCombo = gameState.combo;
+            playHitSound('perfect');
+            gameState.hitEffects.push({ lane: note.lane, label: 'HOLD CLEAR', color: '#ffd700', startTime: now, duration: 400, particles: [] });
+          } else {
+            note.broken = true;
+            if (healthMode !== 'nofail') gameState.combo = 0;
+            if (healthMode === 'sudden') gameState.health = 0;
+            else if (healthMode === 'drain') gameState.health = Math.max(0, gameState.health - 12);
+            else gameState.health = Math.max(0, gameState.health - 8);
+            gameState.judgments.miss++;
+            playHitSound('miss');
+            gameState.hitEffects.push({ lane: note.lane, label: 'BREAK', color: '#ff4d4d', startTime: now, duration: 400, particles: [] });
+            if (gameState.health <= 0) endGame();
+          }
+          continue;
+        }
+      } else {
+        note.graceExpiry = 0;
+        note.holdStartTime = note.holdStartTime || currentTime;
+        // Tick scoring every 100ms - catch up ticks lost to dropped frames, capped at the hold's end
+        const tickLimit = Math.min(currentTime, note.endTime);
+        while (tickLimit - note.lastTickTime >= 0.1) {
+          note.lastTickTime += 0.1;
+          note.tickFlash = 1;
+          gameState.score += 5;
+          gameState.laneGlow[note.lane] = Math.min(1, gameState.laneGlow[note.lane] + 0.3);
+        }
       }
       if (note.tickFlash) note.tickFlash *= 0.9;
-      
-      const nearEnd = note.endTime - currentTime <= 0.05;
       
       if (currentTime >= note.endTime) {
         note.holding = false;
@@ -2681,35 +2722,6 @@ function updateHoldingNotes() {
         playHitSound('perfect');
         gameState.hitEffects.push({ lane: note.lane, label: 'HOLD CLEAR', color: '#ffd700', startTime: now, duration: 400, particles: [] });
         continue;
-      }
-      
-      if (!gameState.activeKeys[note.lane]) {
-        if (!note.graceExpiry) note.graceExpiry = now + holdGracePeriod;
-        if (now >= note.graceExpiry) {
-          // Allow early release if very close to end
-          if (nearEnd) {
-            note.holding = false;
-            note.completed = true;
-            gameState.score += 200;
-            comboPopScale = 1; scorePopScale = 1;
-            gameState.judgments.marvelous++;
-            gameState.combo++;
-            if (gameState.combo > gameState.maxCombo) gameState.maxCombo = gameState.combo;
-            playHitSound('perfect');
-            gameState.hitEffects.push({ lane: note.lane, label: 'HOLD CLEAR', color: '#ffd700', startTime: now, duration: 400, particles: [] });
-          } else {
-            note.holding = false;
-            note.broken = true;
-            gameState.combo = 0;
-            gameState.health = Math.max(0, gameState.health - 5);
-            gameState.judgments.miss++;
-            playHitSound('miss');
-            gameState.hitEffects.push({ lane: note.lane, label: 'BREAK', color: '#ff4d4d', startTime: now, duration: 400, particles: [] });
-          }
-        }
-      } else {
-        note.graceExpiry = 0;
-        note.holdStartTime = note.holdStartTime || currentTime;
       }
     }
   }
@@ -3291,6 +3303,9 @@ async function startGame(song, difficulty) {
   gameState.hitTimings = []; gameState.screenShake = 0; gameState.keyPressEffects = [];
   gameState.currentAccuracy = 100; lastBeatZoomTime = -1; beatZoomValue = 0; beatZoomTarget = 0; comboZoomValue = 0; comboZoomTarget = 0; lastComboMilestone = 0;
   lastBeatZoomIdx = -1; lastNoteZoomTime = 0; metronomeDots = null; lastTrailSpawn = 0;
+  practiceLoopStart = 0; practiceLoopEnd = 0; practiceLoopActive = false;
+  document.getElementById('practiceLoopBtn')?.classList.remove('active-btn');
+  document.getElementById('practiceLoopDisplay') && (document.getElementById('practiceLoopDisplay').textContent = '--:-- - --:--');
   for (const note of gameState.chart) {
     note.hit = false; note.missed = false; note.holding = false;
     note.released = false; note.activated = false; note.completed = false; note.broken = false; note.tickFlash = 0;
@@ -4094,20 +4109,10 @@ document.getElementById('nightcoreToggle').addEventListener('click', (e) => {
 
 document.getElementById('resetSettingsBtn').addEventListener('click', () => {
   if (!confirm('Reset all settings to defaults?')) return;
-  localStorage.removeItem('rhythmPulseScrollSpeed');
-  localStorage.removeItem('rhythmPulseNoteSize');
-  localStorage.removeItem('rhythmPulseVolume');
-  localStorage.removeItem('rhythmPulseLaneCount');
-  localStorage.removeItem('rhythmPulseAudioOffset');
-  localStorage.removeItem('rhythmPulseHitSound');
-  localStorage.removeItem('rhythmPulseNightcore');
-  localStorage.removeItem('rhythmPulseTimingWindow');
-  localStorage.removeItem('rhythmPulseScrollDirection');
-  localStorage.removeItem('rhythmPulseHealthMode');
-  localStorage.removeItem('rhythmPulseColorScheme');
-  localStorage.removeItem('rhythmPulseNoteStyle');
-  localStorage.removeItem('rhythmPulseModifiers');
-  localStorage.removeItem('rhythmPulsePlayerName');
+  ['rhythmPulseScrollSpeed', 'rhythmPulseNoteSize', 'rhythmPulseVolume', 'rhythmPulseLaneCount',
+   'rhythmPulseAudioOffset', 'rhythmPulseHitSound', 'rhythmPulseNightcore', 'rhythmPulseTimingWindow',
+   'rhythmPulseScrollDirection', 'rhythmPulseHealthMode', 'rhythmPulseColorScheme', 'rhythmPulseNoteStyle',
+   'rhythmPulseModifiers', 'rhythmPulseKeys', 'rhythmPulseAutoSubmit', 'rhythmPulseShowFPS'].forEach(k => localStorage.removeItem(k));
   location.reload();
 });
 
@@ -4138,6 +4143,10 @@ document.getElementById('practiceSpeed').addEventListener('input', (e) => {
 });
 document.getElementById('practiceLoopBtn').addEventListener('click', () => {
   addStat('practice_loop', 1); checkProgressiveAchievements('practice_loop', getStat('practice_loop'));
+  if (!practiceLoopActive && !(practiceLoopEnd > practiceLoopStart && practiceLoopStart >= 0)) {
+    showToast('Set a start and end point first', 'error');
+    return;
+  }
   practiceLoopActive = !practiceLoopActive;
   document.getElementById('practiceLoopBtn').classList.toggle('active-btn', practiceLoopActive);
 });
@@ -4152,6 +4161,9 @@ document.getElementById('practiceSetEnd').addEventListener('click', () => {
 document.getElementById('practiceExit').addEventListener('click', () => {
   const pos = getCurrentTime();
   practiceMode = false;
+  practiceLoopStart = 0; practiceLoopEnd = 0; practiceLoopActive = false;
+  document.getElementById('practiceLoopBtn').classList.remove('active-btn');
+  document.getElementById('practiceLoopDisplay').textContent = '--:-- - --:--';
   document.getElementById('practicePanel').classList.remove('active');
   document.getElementById('practiceToggle').textContent = 'OFF';
   document.getElementById('practiceToggle').classList.add('off');
@@ -4270,7 +4282,7 @@ async function searchMusic(query) {
     });
     document.querySelectorAll('.track-btn.download').forEach(btn => {
       btn.addEventListener('click', () => {
-        downloadAudius(btn.dataset.stream, btn.dataset.name, btn.dataset.artist);
+        downloadAudius(btn.dataset.stream, btn.dataset.name, btn.dataset.artist, btn);
       });
     });
   } catch (err) {
@@ -4279,10 +4291,13 @@ async function searchMusic(query) {
   }
 }
 
+let previewGeneration = 0;
 function previewAudius(url, name) {
   addStat('music_preview', 1); checkProgressiveAchievements('music_preview', getStat('music_preview'));
   previewStop();
+  const gen = ++previewGeneration;
   initAudio();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
   if (!previewGainNode) {
     previewGainNode = audioCtx.createGain();
     previewGainNode.gain.value = 0.7;
@@ -4300,6 +4315,7 @@ function previewAudius(url, name) {
     })
     .then(buf => audioCtx.decodeAudioData(buf.slice(0)))
     .then(buffer => {
+      if (gen !== previewGeneration) return; // stopped while decoding
       previewSong = { name: 'Preview: ' + name, audioBuffer: buffer, duration: buffer.duration, bpm: 0, beats: [] };
       previewSource = audioCtx.createBufferSource();
       previewSource.buffer = buffer;
@@ -4315,10 +4331,21 @@ function previewAudius(url, name) {
       document.getElementById('playerTitle').querySelector('.player-title-inner').textContent = previewSong.name;
       document.getElementById('playerBPM').textContent = '';
       document.getElementById('miniPlayer').classList.add('active');
-      if (btn) { btn.textContent = '⏹ Stop'; btn.disabled = false; btn.onclick = () => { previewStop(); if (btn) { btn.textContent = '▶ Preview'; btn.onclick = null; } }; }
+      if (btn) {
+        // Replace the node so the original listener can't restart the preview
+        const fresh = btn.cloneNode(true);
+        btn.replaceWith(fresh);
+        fresh.textContent = '⏹ Stop';
+        fresh.disabled = false;
+        fresh.onclick = () => {
+          if (previewPlaying) { previewStop(); fresh.textContent = '▶ Preview'; }
+          else previewAudius(url, name);
+        };
+      }
       updatePreviewProgress();
     })
     .catch(err => {
+      if (gen !== previewGeneration) return;
       console.error('[Music] Preview failed:', err);
       if (btn) { btn.textContent = '▶ Preview'; btn.disabled = false; }
       alert('Preview failed: ' + err.message);
@@ -4329,8 +4356,7 @@ function stopMusicPreview() {
   previewStop();
 }
 
-async function downloadAudius(url, name, artist) {
-  const btn = event.target;
+async function downloadAudius(url, name, artist, btn) {
   btn.textContent = '⏳ Downloading...';
   btn.classList.add('downloading');
   btn.disabled = true;
@@ -4339,7 +4365,8 @@ async function downloadAudius(url, name, artist) {
     if (!res.ok) throw new Error(`Download error ${res.status}`);
     const blob = await res.blob();
     const file = new File([blob], `${artist} - ${name}.mp3`, { type: 'audio/mpeg' });
-    await addSong(file, { audiusUrl: url });
+    const added = await addSong(file, { audiusUrl: url });
+    if (!added) throw new Error('Song could not be added');
     addStat('songs_downloaded', 1);
     checkProgressiveAchievements('songs_downloaded', getStat('songs_downloaded'));
     btn.textContent = '✅ Added!';
@@ -4456,8 +4483,10 @@ document.getElementById('confirmSongExport').addEventListener('click', async () 
       const metadata = {
         type: 'rpbackup',
         v: 1,
-        achievements: JSON.parse(localStorage.getItem('rhythmPulseAchievements') || '{}'),
-        favorites: JSON.parse(localStorage.getItem('rhythmPulseFavorites') || '[]'),
+        achievements: safeParse(localStorage.getItem('rhythmPulseAchievements'), {}),
+        achievementStats: safeParse(localStorage.getItem('rhythmPulseAchievementStats'), {}),
+        highScores: safeParse(localStorage.getItem('rhythmPulseScores'), {}),
+        favorites: safeParse(localStorage.getItem('rhythmPulseFavorites'), []),
         settings: {
           ao: localStorage.getItem('rhythmPulseAudioOffset'),
           ss: localStorage.getItem('rhythmPulseScrollSpeed'),
@@ -4554,6 +4583,8 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
     const { metadata, songs: songFiles } = await decompressWithSongs(buffer);
     if (metadata.type !== 'rpbackup') { alert('Not a valid backup file!'); e.target.value = ''; return; }
     if (metadata.achievements) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(metadata.achievements));
+    if (metadata.achievementStats) localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(metadata.achievementStats));
+    if (metadata.highScores) localStorage.setItem('rhythmPulseScores', JSON.stringify(metadata.highScores));
     if (metadata.favorites) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(metadata.favorites));
     if (metadata.settings) {
       const s = metadata.settings;
@@ -4858,6 +4889,7 @@ function previewPause() {
 
 function previewStop() {
   cancelAnimationFrame(previewRafId);
+  previewGeneration++;
   if (previewSource) { try { previewSource.stop(); } catch(e) {} }
   if (previewSong && previewSong.audioBuffer) previewSong.audioBuffer = null;
   previewSource = null;
@@ -5145,6 +5177,7 @@ function gameLoop() {
   } else if (gameState.mode === 'playing') {
     updateHoldingNotes(); checkMissedNotes(); updateAutoplay(); updatePracticeLoop(); updateMetronome(); updateBeatZoom();
     updateAccuracyDisplay(); updateComboMilestones();
+    if (practiceMode) drawPracticeMinimap();
     if (isPlaying && getCurrentTime() >= getAudioDuration() + 2) finishSong();
     ctx.save();
     const totalZoom = gameState.screenShake + beatZoomValue + comboZoomValue;
@@ -5415,9 +5448,10 @@ async function cloudSave() {
   try {
     const data = {
       v: SAVE_VERSION,
-      a: JSON.parse(localStorage.getItem('rhythmPulseAchievements') || '{}'),
-      f: JSON.parse(localStorage.getItem('rhythmPulseFavorites') || '[]'),
-      h: JSON.parse(localStorage.getItem('rhythmPulseScores') || '{}'),
+      a: safeParse(localStorage.getItem('rhythmPulseAchievements'), {}),
+      f: safeParse(localStorage.getItem('rhythmPulseFavorites'), []),
+      h: safeParse(localStorage.getItem('rhythmPulseScores'), {}),
+      st: safeParse(localStorage.getItem('rhythmPulseAchievementStats'), {}),
       s: {
         ao: localStorage.getItem('rhythmPulseAudioOffset'),
         ss: localStorage.getItem('rhythmPulseScrollSpeed'),
@@ -5521,9 +5555,10 @@ async function cloudLoad() {
     const json = await decryptSaveData(text, password);
     const parsed = JSON.parse(json);
     const migrated = migrateSaveData(parsed);
-    if (migrated.a) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a));
-    if (migrated.f) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(migrated.f));
-    if (migrated.h) localStorage.setItem('rhythmPulseScores', JSON.stringify(migrated.h));
+    if (parsed.a !== undefined) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a || {}));
+    if (parsed.f !== undefined) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(migrated.f || []));
+    if (parsed.h !== undefined) localStorage.setItem('rhythmPulseScores', JSON.stringify(migrated.h || {}));
+    if (parsed.st !== undefined) localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(migrated.st || {}));
     if (migrated.s) {
       const s = migrated.s;
       const map = { ao: 'rhythmPulseAudioOffset', ss: 'rhythmPulseScrollSpeed', ns: 'rhythmPulseNoteSize', vol: 'rhythmPulseVolume', lc: 'rhythmPulseLaneCount', hs: 'rhythmPulseHitSound', fps: 'rhythmPulseShowFPS', vis: 'rhythmPulseVisualizer', bz: 'rhythmPulseBeatZoom', nst: 'rhythmPulseNoteStyle', cs: 'rhythmPulseColorScheme', tw: 'rhythmPulseTimingWindow', sd: 'rhythmPulseScrollDirection', hm: 'rhythmPulseHealthMode', sp: 'rhythmPulseSpeedPreset', ck: 'rhythmPulseKeys', nm: 'rhythmPulsePlayerName' };
@@ -6069,8 +6104,10 @@ document.getElementById('slGenerateCode').addEventListener('click', () => {
   addStat('save_code_generated', 1); checkProgressiveAchievements('save_code_generated', getStat('save_code_generated'));
   const data = {
     v: SAVE_VERSION,
-    a: JSON.parse(localStorage.getItem('rhythmPulseAchievements') || '{}'),
-    f: JSON.parse(localStorage.getItem('rhythmPulseFavorites') || '[]'),
+    a: safeParse(localStorage.getItem('rhythmPulseAchievements'), {}),
+    f: safeParse(localStorage.getItem('rhythmPulseFavorites'), []),
+    h: safeParse(localStorage.getItem('rhythmPulseScores'), {}),
+    st: safeParse(localStorage.getItem('rhythmPulseAchievementStats'), {}),
     s: {
       ao: localStorage.getItem('rhythmPulseAudioOffset'),
       ss: localStorage.getItem('rhythmPulseScrollSpeed'),
@@ -6110,9 +6147,14 @@ document.getElementById('slLoadCode').addEventListener('click', () => {
   try {
     const json = decodeURIComponent(escape(atob(code)));
     const data = JSON.parse(json);
+    if (!data || typeof data !== 'object') throw new Error('Save code is not valid data');
+    if ((data.v || 0) > SAVE_VERSION) throw new Error('This save code was made by a newer version of the game');
     const migrated = migrateSaveData(data);
-    localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a || {}));
-    localStorage.setItem('rhythmPulseFavorites', JSON.stringify(migrated.f || []));
+    // Only overwrite what the code actually contains - never wipe existing data with defaults
+    if (data.a !== undefined) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a || {}));
+    if (data.f !== undefined) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(migrated.f || []));
+    if (data.h !== undefined) localStorage.setItem('rhythmPulseScores', JSON.stringify(migrated.h || {}));
+    if (data.st !== undefined) localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(migrated.st || {}));
     const s = migrated.s || {};
     const map = { ao: 'rhythmPulseAudioOffset', ss: 'rhythmPulseScrollSpeed', ns: 'rhythmPulseNoteSize', vol: 'rhythmPulseVolume', lc: 'rhythmPulseLaneCount', hs: 'rhythmPulseHitSound', fps: 'rhythmPulseShowFPS', vis: 'rhythmPulseVisualizer', bz: 'rhythmPulseBeatZoom', nst: 'rhythmPulseNoteStyle', cs: 'rhythmPulseColorScheme', tw: 'rhythmPulseTimingWindow', sd: 'rhythmPulseScrollDirection', hm: 'rhythmPulseHealthMode', sp: 'rhythmPulseSpeedPreset', ck: 'rhythmPulseKeys' };
     Object.entries(s).forEach(([k, v]) => {
