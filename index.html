@@ -5558,6 +5558,22 @@ async function decryptSaveData(encoded, password) {
   return new TextDecoder().decode(decrypted);
 }
 
+let authReady = null;
+async function ensureAuth() {
+  if (!supabaseClient && !initSupabase()) return null;
+  if (!supabaseClient) return null;
+  if (!authReady) {
+    authReady = (async () => {
+      const { data: sess } = await supabaseClient.auth.getSession();
+      if (sess && sess.session && sess.session.user) return sess.session.user;
+      const { data, error } = await supabaseClient.auth.signInAnonymously();
+      if (error) { console.warn('[Auth] Anonymous sign-in failed:', error.message); return null; }
+      return data.user;
+    })().catch(() => null);
+  }
+  return authReady;
+}
+
 async function cloudSave() {
   if (!supabaseClient && !initSupabase()) { return { error: 'Supabase not configured' }; }
   const playerName = getPlayerName();
@@ -5596,17 +5612,17 @@ async function cloudSave() {
     };
     const json = JSON.stringify(data);
     const encrypted = await encryptSaveData(json, password);
-    // Verify the password against the existing save before overwriting it
+    const user = await ensureAuth();
+    if (!user) throw new Error('Could not sign in (offline?)');
+    // Verify the password against this device's existing save before overwriting it
     try {
       const { data: prev } = await supabaseClient
-        .from('scores')
-        .select('judgments')
-        .eq('player_name', playerName)
-        .eq('song_name', '__CLOUD_SAVE__')
-        .order('created_at', { ascending: false })
+        .from('cloud_saves')
+        .select('payload')
+        .eq('user_id', user.id)
         .limit(1);
-      if (prev && prev.length && prev[0].judgments) {
-        try { await decryptSaveData(prev[0].judgments, password); }
+      if (prev && prev.length && prev[0].payload) {
+        try { await decryptSaveData(prev[0].payload, password); }
         catch (e) {
           statusEl.textContent = '❌ Password does not match your existing cloud save';
           statusEl.style.color = '#ff4d4d';
@@ -5614,34 +5630,16 @@ async function cloudSave() {
         }
       }
     } catch (e) {}
-    const saveTime = new Date().toISOString();
     const { error } = await supabaseClient
-      .from('scores')
-      .insert({
+      .from('cloud_saves')
+      .upsert({
+        user_id: user.id,
         player_name: playerName,
-        song_name: '__CLOUD_SAVE__',
-        difficulty: SAVE_VERSION.toString(),
-        score: 0,
-        accuracy: 0,
-        max_combo: 0,
-        grade: 'N',
-        judgments: encrypted,
-        modifiers: '',
-        timing_window: 'normal',
-        lane_count: 0,
-        scroll_speed: 0,
-        health_mode: 'normal',
-        created_at: saveTime
+        payload: encrypted,
+        version: SAVE_VERSION,
+        updated_at: new Date().toISOString()
       });
     if (error) throw error;
-    // Only remove older saves after the new one is safely stored
-    const { error: delError } = await supabaseClient
-      .from('scores')
-      .delete()
-      .eq('player_name', playerName)
-      .eq('song_name', '__CLOUD_SAVE__')
-      .lt('created_at', saveTime);
-    if (delError) console.warn('[Cloud] Delete previous saves:', delError.message);
     statusEl.textContent = '✅ Cloud save complete!';
     statusEl.style.color = '#4ade80';
     setTimeout(() => { statusEl.textContent = ''; }, 3000);
@@ -5663,18 +5661,25 @@ async function cloudLoad() {
   statusEl.textContent = '⏳ Downloading...';
   statusEl.style.color = 'rgba(255,255,255,0.5)';
   try {
-    const { data, error } = await supabaseClient
-      .from('scores')
-      .select('judgments')
-      .eq('player_name', playerName)
-      .eq('song_name', '__CLOUD_SAVE__')
-      .order('created_at', { ascending: false })
-      .limit(1);
-    if (error) throw error;
-    if (!data || data.length === 0) throw new Error('No cloud save found for this player');
-    const text = data[0].judgments;
+    const user = await ensureAuth();
+    // Candidates: this device's own save first, then any save stored under this
+    // player name (cross-device), then legacy saves from the scores table.
+    const candidates = [];
+    if (user) {
+      const { data } = await supabaseClient.from('cloud_saves').select('payload,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false });
+      if (data) candidates.push(...data.map(r => r.payload));
+    }
+    const { data: named } = await supabaseClient.from('cloud_saves').select('payload,updated_at').eq('player_name', playerName).order('updated_at', { ascending: false });
+    if (named) named.forEach(r => { if (!candidates.includes(r.payload)) candidates.push(r.payload); });
+    const { data: legacy } = await supabaseClient.from('scores').select('judgments').eq('player_name', playerName).eq('song_name', '__CLOUD_SAVE__').order('created_at', { ascending: false });
+    if (legacy) legacy.forEach(r => { if (r.judgments && !candidates.includes(r.judgments)) candidates.push(r.judgments); });
+    if (candidates.length === 0) throw new Error('No cloud save found for this player');
     statusEl.textContent = '⏳ Decrypting...';
-    const json = await decryptSaveData(text, password);
+    let json = null;
+    for (const text of candidates) {
+      try { json = await decryptSaveData(text, password); break; } catch (e) {}
+    }
+    if (json === null) throw new Error('Password does not match any cloud save');
     const parsed = JSON.parse(json);
     const migrated = migrateSaveData(parsed);
     if (parsed.a !== undefined) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a || {}));
@@ -6652,24 +6657,15 @@ function syncAchievementsNow() {
   if (!supabaseClient) return;
   const unlockedIds = Object.keys(achievements).filter(k => achievements[k]);
   if (unlockedIds.length === 0) return;
-  const entry = {
-    player_name: getPlayerName(),
-    song_name: '__ACHIEVEMENTS__',
-    difficulty: 'normal',
-    score: unlockedIds.length,
-    accuracy: 100,
-    max_combo: 0,
-    grade: 'S',
-    judgments: JSON.stringify({ ids: unlockedIds }),
-    modifiers: '',
-    timing_window: 'normal',
-    lane_count: 4,
-    scroll_speed: 15,
-    health_mode: 'normal',
-    total_notes: unlockedIds.length,
-    created_at: new Date().toISOString()
-  };
-  supabaseClient.from('scores').insert(entry).then(() => {}).catch(() => {});
+  ensureAuth().then(user => {
+    if (!user) return;
+    supabaseClient.from('player_achievements').upsert({
+      user_id: user.id,
+      player_name: getPlayerName(),
+      unlocked: unlockedIds,
+      updated_at: new Date().toISOString()
+    }).then(() => {}).catch(() => {});
+  });
 }
 
 function fetchAchievementLeaderboard() {
@@ -6677,26 +6673,14 @@ function fetchAchievementLeaderboard() {
   const list = document.getElementById('achGlobalList');
   if (!supabaseClient && !initSupabase()) { container.style.display = 'none'; return; }
   if (!supabaseClient) { container.style.display = 'none'; return; }
-  supabaseClient.from('scores').select('player_name,judgments').eq('song_name', '__ACHIEVEMENTS__').then(({ data, error }) => {
+  supabaseClient.from('player_achievements').select('user_id,unlocked').then(({ data, error }) => {
     if (error || !data || data.length === 0) { container.style.display = 'none'; return; }
-    // Dedupe by player (keep the row with the most achievements) so duplicate syncs don't skew percentages
-    const byPlayer = {};
-    data.forEach(row => {
-      const p = row.player_name || 'unknown';
-      const prev = byPlayer[p];
-      if (!prev) { byPlayer[p] = row; return; }
-      try {
-        const cur = (JSON.parse(row.judgments).ids || []).length;
-        const old = (JSON.parse(prev.judgments).ids || []).length;
-        if (cur > old) byPlayer[p] = row;
-      } catch (e) {}
-    });
-    const rows = Object.values(byPlayer);
+    const rows = data;
     const total = rows.length;
     const counts = {};
     rows.forEach(row => {
       try {
-        const j = JSON.parse(row.judgments);
+        const j = { ids: Array.isArray(row.unlocked) ? row.unlocked : safeParse(row.unlocked, []) };
         if (j.ids) j.ids.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
       } catch(e) {}
     });
