@@ -3827,6 +3827,26 @@ async function exportSongCode(idx, btn) {
   }
 }
 
+async function restoreSongFromArchive(meta, audioBuffer, fileName) {
+  meta = meta || {};
+  const audioFile = new File([audioBuffer], fileName || (meta.name || 'song') + '.mp3', { type: 'audio/mpeg' });
+  const newSong = await addSong(audioFile);
+  if (!newSong) return null;
+  if (meta.beats) newSong.beats = meta.beats;
+  if (meta.charts) newSong.charts = meta.charts;
+  if (meta.bpm) newSong.bpm = meta.bpm;
+  if (meta.duration) newSong.duration = meta.duration;
+  if (meta.isFavorite !== undefined) newSong.isFavorite = meta.isFavorite || false;
+  saveSongToDB({
+    id: newSong.id, name: newSong.name, size: newSong.size,
+    duration: newSong.duration, bpm: newSong.bpm,
+    beats: newSong.beats, charts: newSong.charts,
+    rawData: audioBuffer, isFavorite: newSong.isFavorite,
+    fileName: audioFile.name, audiusUrl: newSong.audiusUrl
+  });
+  return newSong;
+}
+
 async function importSongFile(file) {
   try {
     const buffer = await file.arrayBuffer();
@@ -3834,23 +3854,7 @@ async function importSongFile(file) {
     if (!metadata || metadata.type !== 'rpsong') { alert('Not a valid song file!'); return; }
     if ((metadata.v || 1) > 1) { alert('This song file was made by a newer version of the game.'); return; }
     const sf = songFiles[0];
-    const audioBuffer = sf.audio.buffer;
-    const audioFile = new File([audioBuffer], (metadata.name || 'song') + '.mp3', { type: 'audio/mpeg' });
-    const newSong = await addSong(audioFile);
-    if (newSong) {
-      newSong.beats = metadata.beats || [];
-      newSong.charts = metadata.charts || {};
-      newSong.bpm = metadata.bpm || 0;
-      newSong.duration = metadata.duration || 0;
-      const dbData = {
-        id: newSong.id, name: newSong.name, size: newSong.size,
-        duration: newSong.duration, bpm: newSong.bpm,
-        beats: newSong.beats, charts: newSong.charts,
-        rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
-      };
-      saveSongToDB(dbData);
-    }
+    await restoreSongFromArchive(metadata, sf.audio.buffer, (metadata.name || 'song') + '.mp3');
     addStat('songs_imported', 1);
     checkProgressiveAchievements('songs_imported', getStat('songs_imported'));
   } catch (err) {
@@ -4675,23 +4679,8 @@ document.getElementById('loadAllSongsInput').addEventListener('change', async (e
       const sf = songFiles[i];
       const meta = metadata.songs?.[i] || {};
       if (songs.find(existing => existing.id === meta.id)) { loaded++; continue; }
-      const audioBuffer = sf.audio.buffer;
-      const audioFile = new File([audioBuffer], (meta.name || 'song') + '.mp3', { type: 'audio/mpeg' });
-      const newSong = await addSong(audioFile);
-      if (!newSong) continue;
-      if (meta.beats) newSong.beats = meta.beats;
-      if (meta.charts) newSong.charts = meta.charts;
-      if (meta.bpm) newSong.bpm = meta.bpm;
-      if (meta.duration) newSong.duration = meta.duration;
-      if (meta.isFavorite !== undefined) newSong.isFavorite = meta.isFavorite || false;
-      const dbData = {
-        id: newSong.id, name: newSong.name, size: newSong.size,
-        duration: newSong.duration, bpm: newSong.bpm,
-        beats: newSong.beats, charts: newSong.charts,
-        rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
-      };
-      saveSongToDB(dbData);
+      const restored = await restoreSongFromArchive(meta, sf.audio.buffer);
+      if (!restored) continue;
       loaded++;
     }
     updateSongList();
@@ -4742,23 +4731,8 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
       const sf = songFiles[i];
       const meta = metadata.songs?.[i] || {};
       if (songs.find(existing => existing.id === meta.id)) { loadedSongs++; continue; }
-      const audioBuffer = sf.audio.buffer;
-      const audioFile = new File([audioBuffer], (meta.name || 'song') + '.mp3', { type: 'audio/mpeg' });
-      const newSong = await addSong(audioFile);
-      if (!newSong) continue;
-      if (meta.beats) newSong.beats = meta.beats;
-      if (meta.charts) newSong.charts = meta.charts;
-      if (meta.bpm) newSong.bpm = meta.bpm;
-      if (meta.duration) newSong.duration = meta.duration;
-      if (meta.isFavorite !== undefined) newSong.isFavorite = meta.isFavorite || false;
-      const dbData = {
-        id: newSong.id, name: newSong.name, size: newSong.size,
-        duration: newSong.duration, bpm: newSong.bpm,
-        beats: newSong.beats, charts: newSong.charts,
-        rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
-      };
-      saveSongToDB(dbData);
+      const restored = await restoreSongFromArchive(meta, sf.audio.buffer);
+      if (!restored) continue;
       loadedSongs++;
     }
     showToast(`Loaded! ${loadedSongs} songs restored`);
