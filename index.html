@@ -2991,12 +2991,8 @@ function finishSong() { if (gameState.mode !== 'playing') return; gameState.last
 function showResults() {
   if (resultsRecorded) return;
   resultsRecorded = true;
-  console.log('showResults: raw score =', gameState.score, 'maxPossible =', gameState.maxPossibleScore, 'chart.length =', gameState.chart.length);
   if (gameState.maxPossibleScore > 0) {
     gameState.score = Math.min(1000000, Math.round((gameState.score / gameState.maxPossibleScore) * 1000000));
-    console.log('showResults: normalized score =', gameState.score);
-  } else {
-    console.warn('showResults: maxPossibleScore is 0 or falsy, skipping normalization');
   }
   const results = document.getElementById('results'); results.classList.add('active');
   const totalNotes = gameState.chart.length;
@@ -3589,11 +3585,16 @@ async function deleteSong(idx) {
   if (!song || song._deleting) return;
   song._deleting = true;
   addStat('song_deleted', 1); checkProgressiveAchievements('song_deleted', getStat('song_deleted'));
+  let deleted = true;
   if (dbReady && songDB) {
     const tx = songDB.transaction('songs', 'readwrite');
     tx.objectStore('songs').delete(song.id);
-    await Promise.race([new Promise(resolve => { tx.oncomplete = resolve; tx.onerror = resolve; tx.onabort = resolve; }), new Promise(r => setTimeout(r, 2000))]);
+    deleted = await Promise.race([
+      new Promise(resolve => { tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false); tx.onabort = () => resolve(false); }),
+      new Promise(r => setTimeout(() => r(false), 2000))
+    ]);
   }
+  if (!deleted) { song._deleting = false; showToast('Could not delete song from storage', 'error'); return; }
   songs.splice(idx, 1);
   if (previewSong === song) previewStop();
   if (gameState.song === song) {
