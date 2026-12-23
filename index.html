@@ -4595,11 +4595,11 @@ document.getElementById('loadAllSongsInput').addEventListener('change', async (e
       const audioFile = new File([audioBuffer], (meta.name || 'song') + '.mp3', { type: 'audio/mpeg' });
       const newSong = await addSong(audioFile);
       if (!newSong) continue;
-      newSong.beats = meta.beats || [];
-      newSong.charts = meta.charts || {};
-      newSong.bpm = meta.bpm || 0;
-      newSong.duration = meta.duration || 0;
-      newSong.isFavorite = meta.isFavorite || false;
+      if (meta.beats) newSong.beats = meta.beats;
+      if (meta.charts) newSong.charts = meta.charts;
+      if (meta.bpm) newSong.bpm = meta.bpm;
+      if (meta.duration) newSong.duration = meta.duration;
+      if (meta.isFavorite !== undefined) newSong.isFavorite = meta.isFavorite || false;
       const dbData = {
         id: newSong.id, name: newSong.name, size: newSong.size,
         duration: newSong.duration, bpm: newSong.bpm,
@@ -4634,22 +4634,22 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
     if (metadata.favorites) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(metadata.favorites));
     if (metadata.settings) {
       const s = metadata.settings;
-      if (s.ao !== undefined) localStorage.setItem('rhythmPulseAudioOffset', s.ao);
-      if (s.ss !== undefined) localStorage.setItem('rhythmPulseScrollSpeed', s.ss);
-      if (s.ns !== undefined) localStorage.setItem('rhythmPulseNoteSize', s.ns);
-      if (s.vol !== undefined) localStorage.setItem('rhythmPulseVolume', s.vol);
-      if (s.lc !== undefined) localStorage.setItem('rhythmPulseLaneCount', s.lc);
-      if (s.hs !== undefined) localStorage.setItem('rhythmPulseHitSound', s.hs);
-      if (s.fps !== undefined) localStorage.setItem('rhythmPulseShowFPS', s.fps);
-      if (s.vis !== undefined) localStorage.setItem('rhythmPulseVisualizer', s.vis);
-      if (s.bz !== undefined) localStorage.setItem('rhythmPulseBeatZoom', s.bz);
-      if (s.nst !== undefined) localStorage.setItem('rhythmPulseNoteStyle', s.nst);
-      if (s.cs !== undefined) localStorage.setItem('rhythmPulseColorScheme', s.cs);
-      if (s.tw !== undefined) localStorage.setItem('rhythmPulseTimingWindow', s.tw);
-      if (s.sd !== undefined) localStorage.setItem('rhythmPulseScrollDirection', s.sd);
-      if (s.hm !== undefined) localStorage.setItem('rhythmPulseHealthMode', s.hm);
-      if (s.sp !== undefined) localStorage.setItem('rhythmPulseSpeedPreset', s.sp);
-      if (s.ck !== undefined) localStorage.setItem('rhythmPulseKeys', s.ck);
+      if (s.ao !== undefined && s.ao !== null) localStorage.setItem('rhythmPulseAudioOffset', s.ao);
+      if (s.ss !== undefined && s.ss !== null) localStorage.setItem('rhythmPulseScrollSpeed', s.ss);
+      if (s.ns !== undefined && s.ns !== null) localStorage.setItem('rhythmPulseNoteSize', s.ns);
+      if (s.vol !== undefined && s.vol !== null) localStorage.setItem('rhythmPulseVolume', s.vol);
+      if (s.lc !== undefined && s.lc !== null) localStorage.setItem('rhythmPulseLaneCount', s.lc);
+      if (s.hs !== undefined && s.hs !== null) localStorage.setItem('rhythmPulseHitSound', s.hs);
+      if (s.fps !== undefined && s.fps !== null) localStorage.setItem('rhythmPulseShowFPS', s.fps);
+      if (s.vis !== undefined && s.vis !== null) localStorage.setItem('rhythmPulseVisualizer', s.vis);
+      if (s.bz !== undefined && s.bz !== null) localStorage.setItem('rhythmPulseBeatZoom', s.bz);
+      if (s.nst !== undefined && s.nst !== null) localStorage.setItem('rhythmPulseNoteStyle', s.nst);
+      if (s.cs !== undefined && s.cs !== null) localStorage.setItem('rhythmPulseColorScheme', s.cs);
+      if (s.tw !== undefined && s.tw !== null) localStorage.setItem('rhythmPulseTimingWindow', s.tw);
+      if (s.sd !== undefined && s.sd !== null) localStorage.setItem('rhythmPulseScrollDirection', s.sd);
+      if (s.hm !== undefined && s.hm !== null) localStorage.setItem('rhythmPulseHealthMode', s.hm);
+      if (s.sp !== undefined && s.sp !== null) localStorage.setItem('rhythmPulseSpeedPreset', s.sp);
+      if (s.ck !== undefined && s.ck !== null) localStorage.setItem('rhythmPulseKeys', s.ck);
     }
     let loadedSongs = 0;
     for (let i = 0; i < songFiles.length; i++) {
@@ -4660,11 +4660,11 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
       const audioFile = new File([audioBuffer], (meta.name || 'song') + '.mp3', { type: 'audio/mpeg' });
       const newSong = await addSong(audioFile);
       if (!newSong) continue;
-      newSong.beats = meta.beats || [];
-      newSong.charts = meta.charts || {};
-      newSong.bpm = meta.bpm || 0;
-      newSong.duration = meta.duration || 0;
-      newSong.isFavorite = meta.isFavorite || false;
+      if (meta.beats) newSong.beats = meta.beats;
+      if (meta.charts) newSong.charts = meta.charts;
+      if (meta.bpm) newSong.bpm = meta.bpm;
+      if (meta.duration) newSong.duration = meta.duration;
+      if (meta.isFavorite !== undefined) newSong.isFavorite = meta.isFavorite || false;
       const dbData = {
         id: newSong.id, name: newSong.name, size: newSong.size,
         duration: newSong.duration, bpm: newSong.bpm,
