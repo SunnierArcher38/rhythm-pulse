@@ -2834,10 +2834,12 @@ function updatePracticeLoop() {
   }
 }
 
+let practiceMinimapCanvas = null, practiceMinimapCtx = null;
 function drawPracticeMinimap() {
   if (!practiceMode || !gameState.song || !audioBuffer) return;
-  const canvas = document.getElementById('practiceMinimap');
-  const ctx2 = canvas.getContext('2d');
+  if (!practiceMinimapCanvas) { practiceMinimapCanvas = document.getElementById('practiceMinimap'); practiceMinimapCtx = practiceMinimapCanvas.getContext('2d'); }
+  const canvas = practiceMinimapCanvas;
+  const ctx2 = practiceMinimapCtx;
   const w = canvas.width, h = canvas.height;
   ctx2.clearRect(0, 0, w, h);
   
@@ -4108,12 +4110,14 @@ document.getElementById('menuSaveLoad').addEventListener('click', () => {
 });
 document.getElementById('menuSettings').addEventListener('click', () => {
   document.getElementById('settingsModal').classList.add('active');
+  document.getElementById('settingsModalClose')?.focus();
 });
 document.getElementById('settingsModalClose').addEventListener('click', () => {
   document.getElementById('settingsModal').classList.remove('active');
+  document.getElementById('menuSettings')?.focus();
 });
 document.getElementById('settingsModal').addEventListener('click', (e) => {
-  if (e.target.id === 'settingsModal') e.target.classList.remove('active');
+  if (e.target.id === 'settingsModal') { e.target.classList.remove('active'); document.getElementById('menuSettings')?.focus(); }
 });
 document.getElementById('menuDiscord').addEventListener('click', () => { addStat('discord_click', 1); checkProgressiveAchievements('discord_click', getStat('discord_click')); window.open('https://discord.gg/aa83vhpC4v', '_blank'); });
 document.getElementById('audioOffset').addEventListener('input', (e) => { gameState.audioOffset = parseInt(e.target.value); localStorage.setItem('rhythmPulseAudioOffset', e.target.value); document.getElementById('audioOffsetVal').textContent = e.target.value; addStat('audio_offset_changed', 1); checkProgressiveAchievements('audio_offset_changed', getStat('audio_offset_changed')); });
