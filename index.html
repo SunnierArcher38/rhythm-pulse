@@ -1980,25 +1980,30 @@ function drawVisualizer() {
     const t = i / barCount;
     const hue = t < 0.5 ? 340 - t * 100 : 200 + t * 80;
     const baseAngle = (i / barCount) * Math.PI;
-    for (const offset of [0, Math.PI]) {
-      const angle1 = baseAngle + offset;
-      const angle2 = (Math.PI - baseAngle) + offset;
-      for (const angle of [angle1, angle2]) {
-        const x1 = cx + Math.cos(angle) * baseRadius;
-        const y1 = cy + Math.sin(angle) * baseRadius;
-        const x2 = cx + Math.cos(angle) * (baseRadius + barLen);
-        const y2 = cy + Math.sin(angle) * (baseRadius + barLen);
-        const sideDim = Math.abs(Math.sin(angle));
-        const alpha = 0.1 + value * 0.4 * sideDim;
-        ctx.strokeStyle = `hsla(${hue}, 80%, 60%, ${alpha})`;
-        ctx.lineWidth = Math.max(1, radialBarWidth * 0.5);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
+    const angle1 = baseAngle;
+    const angle2 = Math.PI - baseAngle;
+    const angle3 = baseAngle + Math.PI;
+    const angle4 = Math.PI * 2 - baseAngle;
+    const angles = [angle1, angle2, angle3, angle4];
+    const hueStr = `hsl(${hue}, 80%, 60%)`;
+    for (let a = 0; a < 4; a++) {
+      const angle = angles[a];
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const x1 = cx + cos * baseRadius;
+      const y1 = cy + sin * baseRadius;
+      const x2 = cx + cos * (baseRadius + barLen);
+      const y2 = cy + sin * (baseRadius + barLen);
+      const sideDim = Math.abs(sin);
+      ctx.globalAlpha = 0.1 + value * 0.4 * sideDim;
+      ctx.strokeStyle = hueStr;
+      ctx.lineWidth = radialBarWidth * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
 }
 
 let menuBeatZoomValue = 0, menuBeatZoomTarget = 0, menuLastBeatIdx = -1, menuLastZoomUpdate = performance.now();
@@ -2359,10 +2364,8 @@ function drawCombo() {
   const mult = 1 + Math.floor(gameState.combo / 10) * 0.1;
   const comboColor = gameState.combo >= 100 ? '#ffd700' : gameState.combo >= 50 ? '#ff6bff' : gameState.combo >= 20 ? '#6b9dff' : '#fff';
   ctx.font = 'bold 64px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.shadowColor = comboColor;
-  ctx.shadowBlur = comboPopScale > 0.3 ? 40 : 20;
   ctx.fillStyle = comboColor;
-  ctx.fillText(gameState.combo, 0, 0); ctx.shadowBlur = 0;
+  ctx.fillText(gameState.combo, 0, 0);
 
   ctx.font = 'bold 16px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillText('COMBO', 0, 36);
   ctx.restore(); gameState.comboFire *= 0.95;
@@ -2409,6 +2412,7 @@ function drawComboTrails() {
 }
 
 let scorePopScale = 0;
+let lastScoreValue = -1, lastScoreText = '0';
 function getNormalizedScore() {
   if (gameState.maxPossibleScore > 0) {
     return Math.min(1000000, Math.round((gameState.score / gameState.maxPossibleScore) * 1000000));
@@ -2423,7 +2427,9 @@ function drawScore() {
   ctx.translate(canvas.width - 30, 0);
   ctx.scale(scoreScale, scoreScale);
   ctx.font = 'bold 28px Arial'; ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
-  ctx.fillText(getNormalizedScore().toLocaleString(), 0, 50);
+  const scoreNow = getNormalizedScore();
+  if (scoreNow !== lastScoreValue) { lastScoreValue = scoreNow; lastScoreText = scoreNow.toLocaleString(); }
+  ctx.fillText(lastScoreText, 0, 50);
   ctx.font = '14px Arial'; ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
   ctx.fillText('SCORE', 0, 70);
   ctx.restore();
@@ -2445,7 +2451,6 @@ function drawHealthBar() {
   const healthWidth = (gameState.health / 100) * barWidth;
   const healthColor = gameState.health > 60 ? '#4dff88' : gameState.health > 30 ? '#ff9d4d' : '#ff4d4d';
   ctx.fillStyle = healthColor; ctx.beginPath(); ctx.roundRect(x, y, healthWidth, barHeight, 6); ctx.fill();
-  ctx.shadowColor = healthColor; ctx.shadowBlur = 10; ctx.beginPath(); ctx.roundRect(x, y, healthWidth, barHeight, 6); ctx.fill(); ctx.shadowBlur = 0;
   ctx.font = '12px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'; ctx.fillText('HP', x, y - 5);
 }
 
