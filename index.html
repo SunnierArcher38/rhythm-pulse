@@ -4062,7 +4062,19 @@ document.getElementById('menuDiscord').addEventListener('click', () => { addStat
 document.getElementById('audioOffset').addEventListener('input', (e) => { gameState.audioOffset = parseInt(e.target.value); localStorage.setItem('rhythmPulseAudioOffset', e.target.value); document.getElementById('audioOffsetVal').textContent = e.target.value; addStat('audio_offset_changed', 1); checkProgressiveAchievements('audio_offset_changed', getStat('audio_offset_changed')); });
 document.getElementById('scrollSpeed').addEventListener('input', (e) => { gameState.scrollSpeed = parseInt(e.target.value); localStorage.setItem('rhythmPulseScrollSpeed', e.target.value); document.getElementById('scrollSpeedVal').textContent = e.target.value; addStat('scroll_speed_changed', 1); checkProgressiveAchievements('scroll_speed_changed', getStat('scroll_speed_changed')); });
 document.getElementById('noteSize').addEventListener('input', (e) => { gameState.noteSize = parseInt(e.target.value); localStorage.setItem('rhythmPulseNoteSize', e.target.value); document.getElementById('noteSizeVal').textContent = e.target.value; addStat('note_size_changed', 1); checkProgressiveAchievements('note_size_changed', getStat('note_size_changed')); });
-document.getElementById('volume').addEventListener('input', (e) => { currentVolume = parseInt(e.target.value) / 100; if (gainNode) gainNode.gain.value = currentVolume; localStorage.setItem('rhythmPulseVolume', e.target.value); document.getElementById('volumeVal').textContent = e.target.value; addStat('volume_changed', 1); checkProgressiveAchievements('volume_changed', getStat('volume_changed')); });
+function syncVolume(v) {
+  currentVolume = v / 100;
+  if (gainNode) gainNode.gain.value = currentVolume;
+  if (previewGainNode) previewGainNode.gain.value = currentVolume * 0.8;
+  localStorage.setItem('rhythmPulseVolume', String(v));
+  const a = document.getElementById('volume'), b = document.getElementById('playerVolume');
+  if (a) a.value = v;
+  if (b) b.value = v;
+  const label = document.getElementById('volumeVal');
+  if (label) label.textContent = v;
+  previousVolume = v;
+}
+document.getElementById('volume').addEventListener('input', (e) => { syncVolume(parseInt(e.target.value)); addStat('volume_changed', 1); checkProgressiveAchievements('volume_changed', getStat('volume_changed')); });
 document.getElementById('laneCount').addEventListener('input', (e) => { currentLaneCount = parseInt(e.target.value); invalidateLaneCache(); localStorage.setItem('rhythmPulseLaneCount', e.target.value); document.getElementById('laneCountVal').textContent = e.target.value; addStat('lane_changed', 1); checkProgressiveAchievements('lane_changed', getStat('lane_changed')); });
 
 document.getElementById('hitSoundToggle').addEventListener('click', (e) => {
@@ -4227,7 +4239,7 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
   const nsize = localStorage.getItem('rhythmPulseNoteSize');
   if (nsize) { gameState.noteSize = parseInt(nsize); document.getElementById('noteSize').value = nsize; document.getElementById('noteSizeVal').textContent = nsize; }
   const vol = localStorage.getItem('rhythmPulseVolume');
-  if (vol) { currentVolume = parseInt(vol) / 100; document.getElementById('volume').value = vol; document.getElementById('volumeVal').textContent = vol; if (gainNode) gainNode.gain.value = currentVolume; }
+  if (vol) { currentVolume = parseInt(vol) / 100; document.getElementById('volume').value = vol; document.getElementById('volumeVal').textContent = vol; const pv = document.getElementById('playerVolume'); if (pv) pv.value = vol; if (gainNode) gainNode.gain.value = currentVolume; }
   const lc = localStorage.getItem('rhythmPulseLaneCount');
   if (lc) { currentLaneCount = parseInt(lc); invalidateLaneCache(); document.getElementById('laneCount').value = lc; document.getElementById('laneCountVal').textContent = lc; }
   const tw = localStorage.getItem('rhythmPulseTimingWindow');
@@ -4333,7 +4345,7 @@ function previewAudius(url, name) {
   if (audioCtx.state === 'suspended') audioCtx.resume();
   if (!previewGainNode) {
     previewGainNode = audioCtx.createGain();
-    previewGainNode.gain.value = 0.7;
+    previewGainNode.gain.value = currentVolume * 0.8;
     previewGainNode.connect(audioCtx.destination);
   }
   if (!analyser) setupVisualizerForPreview();
@@ -4746,7 +4758,7 @@ async function previewPlay(song) {
   if (audioCtx.state === 'suspended') audioCtx.resume();
   if (!previewGainNode) {
     previewGainNode = audioCtx.createGain();
-    previewGainNode.gain.value = 0.7;
+    previewGainNode.gain.value = currentVolume * 0.8;
     previewGainNode.connect(audioCtx.destination);
   }
   try {
@@ -5085,8 +5097,7 @@ document.getElementById('playerProgressContainer').addEventListener('mousedown',
 });
 
 document.getElementById('playerVolume').addEventListener('input', (e) => {
-  if (previewGainNode) previewGainNode.gain.value = (parseInt(e.target.value) / 100) * 0.8;
-  previousVolume = parseInt(e.target.value);
+  syncVolume(parseInt(e.target.value));
 });
 
 document.getElementById('playerRestartBtn').addEventListener('click', () => {
