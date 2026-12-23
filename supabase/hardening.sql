@@ -1,19 +1,32 @@
 -- Rhythm Pulse: leaderboard / cloud-save table hardening
 -- Run in Supabase Dashboard -> SQL Editor (one query).
 --
--- Goal: keep the public leaderboard working for the anonymous client while
--- removing the ability to grief other players' data and rejecting absurd rows.
--- Full ownership isolation (per-user saves) requires Supabase Auth and is a
--- separate, larger migration - see notes at the bottom.
+-- Verified on 2026-07-07: the public anon key can currently SELECT, INSERT,
+-- UPDATE and DELETE rows in public.scores - any visitor can wipe the whole
+-- leaderboard. This migration removes every policy and re-creates only the two
+-- the game actually needs.
 
 -- ---------------------------------------------------------------------------
--- 1) Anonymous clients may only READ and INSERT - never update or delete.
+-- 1) Remove EVERY existing policy on scores (whatever its name), then allow
+--    anonymous clients only to read and insert.
 -- ---------------------------------------------------------------------------
-DROP POLICY IF EXISTS "anon can delete invalid scores" ON public.scores;
-DROP POLICY IF EXISTS "anon can delete" ON public.scores;
-DROP POLICY IF EXISTS "anon can update" ON public.scores;
-DROP POLICY IF EXISTS "Public can delete scores" ON public.scores;
-DROP POLICY IF EXISTS "Public can update scores" ON public.scores;
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'scores'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.scores', pol.policyname);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.scores ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "scores public read"   ON public.scores FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "scores public insert" ON public.scores FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+-- No UPDATE or DELETE policy: rows become append-only for the public.
 
 -- ---------------------------------------------------------------------------
 -- 2) Reject malformed/absurd rows at insert time (existing rows are not
@@ -33,7 +46,8 @@ EXCEPTION WHEN others THEN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 3) Show the resulting policies so the operator can confirm.
+-- 3) Show the resulting policies so the operator can confirm (expect exactly
+--    two rows: SELECT and INSERT).
 -- ---------------------------------------------------------------------------
 SELECT policyname, cmd, roles::text
 FROM pg_policies
