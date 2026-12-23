@@ -3175,7 +3175,7 @@ function copyScoreToClipboard() {
 
 function hideResults() { document.getElementById('results').classList.remove('active'); updateTouchLanes(); }
 function showPause() { gameState.mode = 'paused'; pauseAudio(); document.getElementById('pause-overlay').classList.add('active'); updateTouchLanes(); }
-function hidePause() { document.getElementById('pause-overlay').classList.remove('active'); updateTouchLanes(); }
+function hidePause() { document.getElementById('pause-overlay').classList.remove('active'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); updateTouchLanes(); }
 
 function startCountdown() {
   gameState.mode = 'countdown'; gameState.countdownValue = 3; gameState.countdownTimer = performance.now();
@@ -3614,7 +3614,16 @@ async function compressWithSongs(metadata, songs) {
   offset += metaBytes.length;
   for (const s of songs) {
     const audioLen = s.audio.length;
-    for (let i = 7; i >= 0; i--) raw[offset++] = (audioLen >> (i * 8)) & 0xFF;
+    const hiLen = Math.floor(audioLen / 4294967296);
+    const loLen = audioLen >>> 0;
+    raw[offset++] = (hiLen >>> 24) & 0xFF;
+    raw[offset++] = (hiLen >>> 16) & 0xFF;
+    raw[offset++] = (hiLen >>> 8) & 0xFF;
+    raw[offset++] = hiLen & 0xFF;
+    raw[offset++] = (loLen >>> 24) & 0xFF;
+    raw[offset++] = (loLen >>> 16) & 0xFF;
+    raw[offset++] = (loLen >>> 8) & 0xFF;
+    raw[offset++] = loLen & 0xFF;
     raw.set(s.audio, offset);
     offset += audioLen;
   }
@@ -3642,8 +3651,10 @@ async function decompressWithSongs(buffer) {
     let hi = 0, lo = 0;
     for (let i = 0; i < 4; i++) hi = (hi << 8) | raw[offset++];
     for (let i = 0; i < 4; i++) lo = (lo << 8) | raw[offset++];
-    const audioLen = hi * 4294967296 + lo;
-    if (!Number.isSafeInteger(audioLen) || audioLen < 0 || audioLen > raw.length - offset) {
+    hi = hi >>> 0; lo = lo >>> 0;
+    // Legacy files wrote the low 32 bits twice (32-bit shift wrap): detect by hi === lo
+    const audioLen = hi === lo ? lo : hi * 4294967296 + lo;
+    if (!Number.isSafeInteger(audioLen) || audioLen > raw.length - offset) {
       throw new Error('Corrupt file: invalid audio length');
     }
     const audio = raw.slice(offset, offset + audioLen);
@@ -4882,7 +4893,7 @@ function updatePreviewProgress() {
     }
     return;
   }
-  requestAnimationFrame(updatePreviewProgress);
+  previewRafId = requestAnimationFrame(updatePreviewProgress);
 }
 
 document.getElementById('playerPlayBtn').addEventListener('click', () => {
