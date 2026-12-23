@@ -2962,8 +2962,8 @@ function drawTimingGraph() {
 
 let resultsRecorded = false, runCompleted = false;
 
-function endGame() { if (gameState.mode !== 'playing') return; gameState.mode = 'results'; runCompleted = false; stopAudio(); showResults(); updateTouchLanes(); }
-function finishSong() { if (gameState.mode !== 'playing') return; gameState.mode = 'results'; runCompleted = true; stopAudio(); showResults(); updateTouchLanes(); }
+function endGame() { if (gameState.mode !== 'playing') return; gameState.lastPlayTime = getCurrentTime(); gameState.mode = 'results'; runCompleted = false; stopAudio(); showResults(); updateTouchLanes(); }
+function finishSong() { if (gameState.mode !== 'playing') return; gameState.lastPlayTime = getAudioDuration(); gameState.mode = 'results'; runCompleted = true; stopAudio(); showResults(); updateTouchLanes(); }
 
 function showResults() {
   if (resultsRecorded) return;
@@ -3003,7 +3003,7 @@ function showResults() {
   
   const songsPlayed = parseInt(localStorage.getItem('rhythmPulseSongsPlayed') || '0') + 1;
   localStorage.setItem('rhythmPulseSongsPlayed', songsPlayed.toString());
-  const duration = getAudioDuration();
+  const duration = Math.min(getAudioDuration() || Infinity, gameState.lastPlayTime || getAudioDuration() || 0);
   const accNum = parseFloat(accuracy);
   const diff = gameState.difficulty || 'normal';
   
@@ -3158,7 +3158,8 @@ function showResults() {
   
   const totalAcc = getStat('avg_accuracy') || 0;
   const newAvg = (totalAcc * (songsPlayed - 1) + accNum) / songsPlayed;
-  setStat('avg_accuracy', newAvg);
+  achievementStats['avg_accuracy'] = newAvg;
+  localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(achievementStats));
   checkProgressiveAchievements('avg_accuracy', Math.floor(newAvg));
   
   const unlockedCount = Object.keys(achievements).filter(k => achievements[k]).length;
