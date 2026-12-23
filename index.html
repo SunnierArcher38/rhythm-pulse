@@ -19,7 +19,7 @@
   --border-light: #333;
   --text: #ffffff;
   --text-dim: #888;
-  --text-dimmer: #555;
+  --text-dimmer: #8a8a8a;
   --pink: #FF66AA;
   --pink-dim: rgba(255,102,170,0.15);
   --pink-glow: rgba(255,102,170,0.3);
@@ -612,6 +612,10 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
   min-width: 280px;
 }
 #diagnosticOverlay.visible { display: block; }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
+}
 </style>
 <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -962,6 +966,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 <script>
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
 resize();
 window.addEventListener('resize', () => { resize(); clampNoteSizeToScreen(); });
@@ -1964,6 +1969,7 @@ function drawVisualizer() {
 
 let menuBeatZoomValue = 0, menuBeatZoomTarget = 0, menuLastBeatIdx = -1, menuLastZoomUpdate = performance.now();
 function updateMenuBeatZoom() {
+  if (prefersReducedMotion) return;
   if (!beatZoomEnabled || !previewPlaying || !previewSong) return;
   const elapsed = previewVirtualTime;
   const bpm = previewSong.bpm || 140;
@@ -2802,6 +2808,7 @@ function updateMetronome() {
 let lastBeatZoomIdx = -1;
 let lastNoteZoomTime = 0;
 function updateBeatZoom() {
+  if (prefersReducedMotion) { beatZoomValue = 0; beatZoomTarget = 0; return; }
   if (!beatZoomEnabled || gameState.mode !== 'playing' || !isPlaying || !gameState.song) return;
   const currentTime = getCurrentTime();
   const beats = gameState.song.beats || [];
