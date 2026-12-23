@@ -57,13 +57,13 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 .menu-btn.menu-discord { background: rgba(88,101,242,0.15); border-color: rgba(88,101,242,0.3); }
 .menu-btn.menu-discord:hover { background: rgba(88,101,242,0.3); border-color: #5865F2; }
 #song-select.showing-menu { padding-top: 0; }
-#settingsModal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; z-index: 9999; }
+#settingsModal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; z-index: 100001; }
 #settingsModal.active { display: flex !important; }
 .settings-panel-global { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); max-width: 540px; width: 90%; max-height: 85vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
 .settings-panel-global::-webkit-scrollbar { width: 5px; }
 .settings-panel-global::-webkit-scrollbar-track { background: transparent; }
 .settings-panel-global::-webkit-scrollbar-thumb { background: var(--text-dimmer); border-radius: 3px; }
-.settings-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; font-size: 1.15rem; font-weight: 700; border-bottom: 1px solid var(--border); background: linear-gradient(135deg, rgba(196,77,255,0.08), rgba(109,180,255,0.08)); }
+.settings-modal-header { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; font-size: 1.15rem; font-weight: 700; border-bottom: 1px solid var(--border); background: linear-gradient(135deg, rgba(196,77,255,0.08), rgba(109,180,255,0.08)); }
 .settings-modal-close { background: none; border: none; color: var(--text-dim); font-size: 1.2rem; cursor: pointer; padding: 0.25rem 0.5rem; border-radius: 4px; transition: all 0.2s; }
 .settings-modal-close:hover { background: rgba(255,255,255,0.1); color: var(--text); }
 .settings-modal-body { padding: 0.75rem 1.5rem 1.25rem; }
@@ -882,7 +882,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
           <div class="settings-section-header">🔊 Audio</div>
           <div class="setting-row"><span class="setting-label">🔊 Volume</span><input type="range" class="setting-slider" id="volume" min="0" max="100" value="80"><span class="setting-value" id="volumeVal">80</span></div>
           <div class="setting-row"><span class="setting-label">🎚 Audio Offset (ms)</span><input type="range" class="setting-slider" id="audioOffset" min="-200" max="200" value="0"><span class="setting-value" id="audioOffsetVal">0</span></div>
-          <div class="setting-row"><span class="setting-label">🔔 Hit Sounds</span><button class="toggle-btn" id="hitSoundToggle">OFF</button></div>
+          <div class="setting-row"><span class="setting-label">🔔 Hit Sounds</span><button class="toggle-btn off" id="hitSoundToggle">OFF</button></div>
           <div class="setting-row"><span class="setting-label">🚀 Nightcore</span><button class="toggle-btn off" id="nightcoreToggle">OFF</button></div>
         </div>
         <div class="settings-section">
@@ -974,7 +974,7 @@ resize();
 window.addEventListener('resize', () => { resize(); clampNoteSizeToScreen(); });
 
 function clampNoteSizeToScreen() {
-  const maxSize = Math.max(24, Math.floor((window.innerWidth - 16) / currentLaneCount) - 4);
+  const maxSize = Math.max(30, Math.floor((window.innerWidth - 16) / currentLaneCount) - 4);
   if (gameState.noteSize > maxSize) {
     gameState.noteSize = maxSize;
     const el = document.getElementById('noteSize');
@@ -3880,6 +3880,10 @@ function isAudioFile(file) {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('settingsModal') && document.getElementById('settingsModal').classList.contains('active')) {
+    document.getElementById('settingsModal').classList.remove('active');
+    return;
+  }
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
   if (e.key === 'Escape') {
     if (e.repeat) return;
@@ -4110,7 +4114,7 @@ function syncVolume(v) {
   previousVolume = v;
 }
 document.getElementById('volume').addEventListener('input', (e) => { syncVolume(parseInt(e.target.value)); addStat('volume_changed', 1); checkProgressiveAchievements('volume_changed', getStat('volume_changed')); });
-document.getElementById('laneCount').addEventListener('input', (e) => { currentLaneCount = parseInt(e.target.value); invalidateLaneCache(); localStorage.setItem('rhythmPulseLaneCount', e.target.value); document.getElementById('laneCountVal').textContent = e.target.value; addStat('lane_changed', 1); checkProgressiveAchievements('lane_changed', getStat('lane_changed')); });
+document.getElementById('laneCount').addEventListener('input', (e) => { currentLaneCount = parseInt(e.target.value); invalidateLaneCache(); for (const s of songs) s.charts = {}; localStorage.setItem('rhythmPulseLaneCount', e.target.value); document.getElementById('laneCountVal').textContent = e.target.value; addStat('lane_changed', 1); checkProgressiveAchievements('lane_changed', getStat('lane_changed')); });
 
 document.getElementById('hitSoundToggle').addEventListener('click', (e) => {
   hitSoundEnabled = !hitSoundEnabled; addStat('hit_sound_toggle', 1); checkProgressiveAchievements('hit_sound_toggle', getStat('hit_sound_toggle'));
@@ -4151,7 +4155,7 @@ document.getElementById('practiceToggle').addEventListener('click', (e) => {
   if (practiceMode) gameState.usedPractice = true;
   e.target.textContent = practiceMode ? 'ON' : 'OFF';
   e.target.classList.toggle('off', !practiceMode);
-  document.getElementById('practicePanel').classList.toggle('active', practiceMode);
+  document.getElementById('practicePanel').classList.toggle('active', practiceMode && gameState.mode === 'playing');
   if (practiceMode && gameState.mode === 'playing') {
     document.getElementById('accuracyDisplay').style.display = 'block';
     document.getElementById('judgmentCounter').style.display = 'block';
@@ -4277,7 +4281,7 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
   const nsize = localStorage.getItem('rhythmPulseNoteSize');
   if (nsize) { gameState.noteSize = parseInt(nsize); document.getElementById('noteSize').value = nsize; document.getElementById('noteSizeVal').textContent = nsize; }
   const vol = localStorage.getItem('rhythmPulseVolume');
-  if (vol) { currentVolume = parseInt(vol) / 100; document.getElementById('volume').value = vol; document.getElementById('volumeVal').textContent = vol; const pv = document.getElementById('playerVolume'); if (pv) pv.value = vol; if (gainNode) gainNode.gain.value = currentVolume; }
+  if (vol) { currentVolume = parseInt(vol) / 100; previousVolume = parseInt(vol); document.getElementById('volume').value = vol; document.getElementById('volumeVal').textContent = vol; const pv = document.getElementById('playerVolume'); if (pv) pv.value = vol; if (gainNode) gainNode.gain.value = currentVolume; }
   const lc = localStorage.getItem('rhythmPulseLaneCount');
   if (lc) { currentLaneCount = parseInt(lc); invalidateLaneCache(); document.getElementById('laneCount').value = lc; document.getElementById('laneCountVal').textContent = lc; }
   const tw = localStorage.getItem('rhythmPulseTimingWindow');
@@ -4286,6 +4290,10 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
   if (sd) { scrollDirection = sd; document.getElementById('scrollDirection').value = sd; }
   const savedSort = localStorage.getItem('rhythmPulseSort');
   if (savedSort) { currentSort = savedSort; document.querySelectorAll('.organizer-btn').forEach(b => b.classList.toggle('active', b.dataset.sort === savedSort)); }
+  document.querySelectorAll('#settingsModal input[type=range]').forEach(el => {
+    const v = parseInt(el.value);
+    if (!isNaN(v)) el.value = Math.min(parseInt(el.max), Math.max(parseInt(el.min), v));
+  });
   const hm = localStorage.getItem('rhythmPulseHealthMode');
   if (hm) { healthMode = hm; document.getElementById('healthMode').value = hm; const hi = document.getElementById('healthModeIndicator'); if (hi) hi.textContent = hm !== 'normal' ? hm.toUpperCase() : ''; }
 })();
