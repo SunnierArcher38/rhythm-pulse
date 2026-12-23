@@ -1674,13 +1674,20 @@ function initIndexedDB() {
     };
     request.onsuccess = (e) => { songDB = e.target.result; dbReady = true; resolve(); };
     request.onerror = () => { dbReady = false; resolve(); };
+    request.onblocked = () => { console.warn('[DB] Open blocked by another tab'); resolve(); };
   });
 }
 
 function saveSongToDB(songData) {
   if (!dbReady || !songDB) return;
-  const tx = songDB.transaction('songs', 'readwrite');
-  tx.objectStore('songs').put(songData);
+  try {
+    const tx = songDB.transaction('songs', 'readwrite');
+    tx.objectStore('songs').put(songData);
+    tx.onerror = () => showToast('Could not save song (storage full?)', 'error');
+    tx.onabort = () => showToast('Could not save song (storage full?)', 'error');
+  } catch (e) {
+    showToast('Could not save song: ' + e.message, 'error');
+  }
 }
 
 function loadSongsFromDB() {
@@ -1796,7 +1803,7 @@ function renderAchievements() {
   const catMap = {};
   for (const cat of ACHIEVEMENT_CATEGORIES) { catMap[cat.id] = cat; }
   for (const cat of ACHIEVEMENT_CATEGORIES) {
-    const catAchievs = Object.entries(ACHIEVEMENTS).filter(([id]) => id.startsWith(cat.id + '_'));
+    const catAchievs = Object.entries(ACHIEVEMENTS).filter(([id]) => ACHIEVEMENTS[id] && ACHIEVEMENTS[id].category === cat.id);
     const catUnlocked = catAchievs.filter(([id]) => achievements[id]).length;
     if (catUnlocked === 0) continue;
     html += `<div style="font-size:0.75rem;color:${cat.icon === '🔥' ? '#ff6b4d' : '#c44dff'};font-weight:700;margin:0.5rem 0 0.25rem;padding-left:0.25rem;">${cat.icon} ${cat.name} (${catUnlocked}/${catAchievs.length})</div>`;
@@ -2642,7 +2649,7 @@ function updateHoldingNotes() {
         note.holding = true;
         note.graceExpiry = 0;
         note.holdStartTime = currentTime;
-        note.lastTickTime = currentTime;
+        note.lastTickTime = note.time;
         note.tickFlash = 0;
         gameState.combo++;
         if (gameState.combo > gameState.maxCombo) gameState.maxCombo = gameState.combo;
@@ -2699,6 +2706,7 @@ function updateHoldingNotes() {
         }
       } else {
         note.graceExpiry = 0;
+        note.released = false;
         note.holdStartTime = note.holdStartTime || currentTime;
         // Tick scoring every 100ms - catch up ticks lost to dropped frames, capped at the hold's end
         const tickLimit = Math.min(currentTime, note.endTime);
@@ -2765,6 +2773,14 @@ function updatePracticeLoop() {
   if (!practiceMode || !practiceLoopActive || practiceLoopEnd <= 0) return;
   const currentTime = getCurrentTime();
   if (currentTime >= practiceLoopEnd) {
+    // Reset notes in the looped section so the next pass is fully playable again
+    for (const note of gameState.chart) {
+      if (note.time >= practiceLoopStart && note.time <= practiceLoopEnd) {
+        note.hit = false; note.missed = false; note.holding = false; note.released = false;
+        note.activated = false; note.completed = false; note.broken = false; note.tickFlash = 0;
+        note.lastTickTime = 0; note.graceExpiry = 0;
+      }
+    }
     if (audioSource) { try { audioSource.stop(); } catch(e) {} }
     audioSource = audioCtx.createBufferSource();
     audioSource.buffer = audioBuffer;
@@ -3125,7 +3141,7 @@ function showResults() {
   
   const sessionSongs = parseInt(localStorage.getItem('rhythmPulseSessionSongs') || '0') + 1;
   localStorage.setItem('rhythmPulseSessionSongs', sessionSongs.toString());
-  if (sessionSongs >= 5) { addStat('songs_per_session', sessionSongs); checkProgressiveAchievements('songs_per_session', getStat('songs_per_session')); }
+  if (sessionSongs >= 5) { setStat('songs_per_session', sessionSongs); checkProgressiveAchievements('songs_per_session', getStat('songs_per_session')); }
   
   if (duration < 120) { addStat('songs_short', 1); checkProgressiveAchievements('songs_short', getStat('songs_short')); }
   else if (duration < 240) { addStat('songs_medium', 1); checkProgressiveAchievements('songs_medium', getStat('songs_medium')); }
@@ -3138,8 +3154,9 @@ function showResults() {
   checkProgressiveAchievements('avg_accuracy', Math.floor(newAvg));
   
   const unlockedCount = Object.keys(achievements).filter(k => achievements[k]).length;
+  const totalAch = Object.keys(ACHIEVEMENTS).length;
   checkProgressiveAchievements('collector', unlockedCount);
-  checkProgressiveAchievements('completionist', unlockedCount);
+  checkProgressiveAchievements('completionist', totalAch > 0 ? Math.round(unlockedCount / totalAch * 1000) : 0);
   
   submitToLeaderboard({
     songName: songName,
@@ -3256,7 +3273,7 @@ async function startGame(song, difficulty) {
   previewStop();
   currentLaneCount = parseInt(document.getElementById('laneCount').value) || 4; invalidateLaneCache();
   clampNoteSizeToScreen();
-  gameState.song = song; gameState.difficulty = difficulty;
+  gameState.song = song; gameState.difficulty = difficulty; gameState.noteStyle = currentNoteStyle;
   
   try {
     audioBuffer = await decodeSong(song);
@@ -3421,7 +3438,7 @@ function updateSongList() {
   const list = document.getElementById('songList'); list.innerHTML = '';
   let sortedSongs = [...songs];
   switch(currentSort) {
-    case 'name': sortedSongs.sort((a, b) => a.name.localeCompare(b.name)); break;
+    case 'name': sortedSongs.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))); break;
     case 'bpm': sortedSongs.sort((a, b) => (a.bpm || 0) - (b.bpm || 0)); break;
     case 'length': sortedSongs.sort((a, b) => (a.duration || 0) - (b.duration || 0)); break;
     case 'favorites': sortedSongs = sortedSongs.filter(s => s.isFavorite); break;
@@ -3790,7 +3807,9 @@ async function openFilePicker() {
     const files = await Promise.all(handles.map(h => h.getFile()));
     handleFiles(files);
   } catch(e) {
-    if (e.name !== 'AbortError') console.warn('File picker error:', e);
+    if (e.name === 'AbortError') return;
+    console.warn('File picker error:', e);
+    fileInput.click();
   }
 }
 
@@ -4203,8 +4222,10 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
   if (tw) { timingWindow = tw; document.getElementById('timingWindow').value = tw; }
   const sd = localStorage.getItem('rhythmPulseScrollDirection');
   if (sd) { scrollDirection = sd; document.getElementById('scrollDirection').value = sd; }
+  const savedSort = localStorage.getItem('rhythmPulseSort');
+  if (savedSort) { currentSort = savedSort; document.querySelectorAll('.organizer-btn').forEach(b => b.classList.toggle('active', b.dataset.sort === savedSort)); }
   const hm = localStorage.getItem('rhythmPulseHealthMode');
-  if (hm) { healthMode = hm; document.getElementById('healthMode').value = hm; }
+  if (hm) { healthMode = hm; document.getElementById('healthMode').value = hm; const hi = document.getElementById('healthModeIndicator'); if (hi) hi.textContent = hm !== 'normal' ? hm.toUpperCase() : ''; }
 })();
 
 let listeningForLane = null;
@@ -4699,6 +4720,7 @@ document.querySelectorAll('.organizer-btn').forEach(btn => {
     document.querySelectorAll('.organizer-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentSort = btn.dataset.sort;
+    localStorage.setItem('rhythmPulseSort', currentSort);
     updateSongList();
   });
 });
@@ -4707,6 +4729,7 @@ async function previewPlay(song) {
   const switchingSong = previewSong !== song;
   if (previewPlaying) previewStop();
   if (switchingSong) previewPausedAt = 0;
+  const gen = previewGeneration;
   initAudio();
   if (audioCtx.state === 'suspended') audioCtx.resume();
   if (!previewGainNode) {
@@ -4725,6 +4748,7 @@ async function previewPlay(song) {
     console.error('Failed to decode preview:', err);
     return;
   }
+  if (gen !== previewGeneration) return; // stopped while decoding
   previewSong = song;
   menuLastBeatIdx = -1;
   menuCachedVisualizerData = null;
@@ -4760,7 +4784,6 @@ async function previewPlay(song) {
   document.getElementById('playerSpeedDisplay').textContent = previewSpeed !== 1 ? previewSpeed + 'x' : '';
   document.getElementById('miniPlayer').classList.add('active');
   updateMediaSession();
-  updateSongList();
   cancelAnimationFrame(previewRafId);
   updatePreviewProgress();
 }
@@ -5151,12 +5174,12 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
     const dur = previewSong?.audioBuffer?.duration || previewSong?.duration || 0;
-    const current = previewPlaying ? audioCtx.currentTime - previewStartTime : previewPausedAt;
+    const current = previewPlaying ? previewVirtualTime : previewPausedAt;
     previewSeek(Math.max(0, current - 5) / dur);
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     const dur = previewSong?.audioBuffer?.duration || previewSong?.duration || 0;
-    const current = previewPlaying ? audioCtx.currentTime - previewStartTime : previewPausedAt;
+    const current = previewPlaying ? previewVirtualTime : previewPausedAt;
     previewSeek(Math.min(dur, current + 5) / dur);
   } else if (e.key === '=' || e.key === '+') {
     const vol = document.getElementById('playerVolume');
@@ -5210,6 +5233,7 @@ initIndexedDB().then(() => {
   }
   loadSongsFromDB().then(async (savedSongs) => {
     for (const saved of savedSongs) {
+      if (!saved || typeof saved.name !== 'string' || !(saved.rawData instanceof ArrayBuffer)) { console.warn('[DB] Skipping invalid song record:', saved && saved.id); continue; }
       if (!songs.find(s => s.id === saved.id)) {
         const file = new File([saved.rawData], saved.fileName || saved.name + '.mp3', { type: 'audio/mpeg' });
         songs.push({
@@ -5691,27 +5715,30 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       }
     })();
   } else if (scope === 'per-song') {
-    let query = supabaseClient
-      .from('scores')
-      .select('*')
-      .neq('song_name', '__CLOUD_SAVE__')
-      .neq('song_name', '__ACHIEVEMENTS__')
-      .order('score', { ascending: false });
-    query = query.order('modifiers', { ascending: false });
-    
-    if (song !== 'all') {
-      query = query.eq('song_name', song);
+    (async () => {
+    try {
+    // Paginate so per-player/per-song dedupe sees the whole board, not an arbitrary first page
+    const pageSize = 1000;
+    let data = [];
+    for (let from = 0; from < 5000; from += pageSize) {
+      let query = supabaseClient
+        .from('scores')
+        .select('*')
+        .neq('song_name', '__CLOUD_SAVE__')
+        .neq('song_name', '__ACHIEVEMENTS__')
+        .order('score', { ascending: false })
+        .order('modifiers', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (song !== 'all') query = query.eq('song_name', song);
+      if (difficulty !== 'all') query = query.eq('difficulty', difficulty);
+      const { data: page, error } = await query;
+      if (error) { list.innerHTML = `<div class="lb-error">Failed to load: ${error.message}</div>`; return; }
+      if (!page || page.length === 0) break;
+      data = data.concat(page);
+      if (page.length < pageSize) break;
     }
-    if (difficulty !== 'all') {
-      query = query.eq('difficulty', difficulty);
-    }
-    
-    query.limit(500).then(({ data, error }) => {
-      if (error) {
-        list.innerHTML = `<div class="lb-error">Failed to load: ${error.message}</div>`;
-        return;
-      }
-      if (!data || data.length === 0) {
+    {
+      if (data.length === 0) {
         list.innerHTML = '<div class="lb-empty">No scores yet. Be the first!</div>';
         return;
       }
@@ -5803,9 +5830,11 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
         return;
       }
       list.innerHTML = html;
-    }).catch(err => {
+    }
+    } catch (err) {
       list.innerHTML = `<div class="lb-error">Error: ${err.message}</div>`;
-    });
+    }
+    })();
     return;
   } else if (scope === 'browse') {
     const list = document.getElementById('leaderboardList');
@@ -6426,13 +6455,15 @@ welcomeStartBtn.addEventListener('click', async () => {
     welcomeError.textContent = 'Please choose a respectful name.';
     return;
   }
-  if (supabaseClient || initSupabase()) {
-    const { data } = await supabaseClient.from('scores').select('player_name').eq('player_name', name).neq('song_name', '__CLOUD_SAVE__').limit(1);
-    if (data && data.length > 0) {
-      welcomeError.textContent = 'This name is already taken on the leaderboard. Choose another.';
-      return;
+  try {
+    if (supabaseClient || initSupabase()) {
+      const { data } = await supabaseClient.from('scores').select('player_name').eq('player_name', name).neq('song_name', '__CLOUD_SAVE__').limit(1);
+      if (data && data.length > 0) {
+        welcomeError.textContent = 'This name is already taken on the leaderboard. Choose another.';
+        return;
+      }
     }
-  }
+  } catch (e) { /* offline or backend error: allow the name */ }
   setPlayerName(name);
   hideWelcomeModal();
   document.getElementById('main-menu').classList.remove('hidden');
@@ -6488,7 +6519,12 @@ for (let i = 0; i < 15; i++) {
   floatingContainer.appendChild(note);
 }
 
+let syncAchievementsTimer = 0;
 function syncAchievements() {
+  clearTimeout(syncAchievementsTimer);
+  syncAchievementsTimer = setTimeout(() => syncAchievementsNow(), 800);
+}
+function syncAchievementsNow() {
   if (!supabaseClient && !initSupabase()) return;
   if (!supabaseClient) return;
   const unlockedIds = Object.keys(achievements).filter(k => achievements[k]);
@@ -6543,7 +6579,7 @@ function fetchAchievementLeaderboard() {
     });
     let html = '';
     for (const cat of ACHIEVEMENT_CATEGORIES) {
-      const catAchievs = Object.entries(ACHIEVEMENTS).filter(([id]) => id.startsWith(cat.id + '_'));
+      const catAchievs = Object.entries(ACHIEVEMENTS).filter(([id]) => ACHIEVEMENTS[id] && ACHIEVEMENTS[id].category === cat.id);
       const top = catAchievs.filter(([id]) => counts[id]).sort((a, b) => (counts[b[0]] || 0) - (counts[a[0]] || 0)).slice(0, 1);
       if (top.length === 0) continue;
       const [id, ach] = top[0];
