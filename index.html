@@ -6669,7 +6669,7 @@ function syncAchievementsNow() {
     total_notes: unlockedIds.length,
     created_at: new Date().toISOString()
   };
-  supabaseClient.from('scores').upsert(entry, { onConflict: 'player_name,song_name,difficulty' }).then(() => {}).catch(() => {});
+  supabaseClient.from('scores').insert(entry).then(() => {}).catch(() => {});
 }
 
 function fetchAchievementLeaderboard() {
