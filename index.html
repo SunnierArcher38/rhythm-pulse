@@ -3314,7 +3314,9 @@ function calculateMaxPossible(chart) {
 }
 
 async function startGame(song, difficulty) {
-  if (gameState.mode === 'countdown') return; // a start is already in progress
+  if (gameState.mode === 'countdown' || gameState.starting) return; // a start is already in progress
+  gameState.starting = true;
+  try {
   previewStop();
   currentLaneCount = parseInt(document.getElementById('laneCount').value) || 4; invalidateLaneCache();
   clampNoteSizeToScreen();
@@ -3399,6 +3401,7 @@ async function startGame(song, difficulty) {
   countdownEl.classList.remove('active'); countdownEl.querySelector('.count-text').textContent = '3';
   updateTouchLanes();
   startCountdown();
+  } finally { gameState.starting = false; }
 }
 
 const songs = [];
