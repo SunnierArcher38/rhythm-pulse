@@ -20,10 +20,11 @@ A browser-based rhythm game that auto-generates beat-matched charts from your ow
 ## ✨ Why it's cool
 
 - **Your music, your charts** — drop any song, get instant beat-synced gameplay
-- **921 achievements** with sound effects and in-game popups
+- **915 achievements** with sound effects and in-game popups
 - **Online leaderboards** — compete globally with scores normalized to 1,000,000 max
+- **Global achievement stats** — see what percentage of players unlocked each achievement
 - **Song sharing** — play others' songs from the Browse tab via Supabase cloud
-- **Mini player** with waveform visualizer, speed control, seek, loop, and shuffle
+- **Mini player** with waveform visualizer, speed control, nightcore, seek, loop, and shuffle
 - **Keyboard shortcuts & Media Session API** — control playback with OS media keys
 - **Works offline** — songs save forever in your browser via IndexedDB + Service Worker
 - **Single HTML file** — zero dependencies, runs anywhere
@@ -35,13 +36,15 @@ A browser-based rhythm game that auto-generates beat-matched charts from your ow
 - **4K–8K lanes** — customize your layout
 - **Downscroll or Upscroll** — your preference
 - **4 difficulties** per song (Easy → Insane)
-- **Modifiers** — Mirror, Random, Hidden, Sudden
-- **Practice mode** with speed control, loop, and minimap
-- **Autoplay & Metronome** for learning
+- **Modifiers** — Mirror, Random, Hidden, Sudden (modded scores rank above unmodded at equal score)
+- **Practice mode** with speed control and section looping
+- **Autoplay** for learning
 - **Hold notes** with press-and-release judgment
+- **Nightcore mode** — 1.3× speed & pitch, on the media player or mid-song
 - **Score normalized to 1,000,000** — fair competition across songs
 
 ### 🎨 Visuals
+- **osu!-style main menu** with a clean dark theme
 - **Beat-reactive zoom** — the screen pulses with the music
 - **Radial visualizer** — 4-way mirrored spectrum with side dimming
 - **Combo effects** — screen shakes, particle trails, lane glow
@@ -50,22 +53,23 @@ A browser-based rhythm game that auto-generates beat-matched charts from your ow
 - **Key press FX** — satisfying visual feedback on every hit
 
 ### 🎵 Your Music Library
-- **Drag & drop** any audio file
+- **Drag & drop** any audio file (or click to browse)
 - **Built-in music browser** — search and download from Audius (free & legal)
 - **Free music sources** — links to NCS, Pixabay, Incompetech, and more
-- **Auto BPM detection** with autocorrelation for accurate charts
+- **Beat detection + BPM estimation** for chart generation
 - **Smart chart generation** — 4 difficulty levels from one detection
 - **Mini player** — waveform visualizer, prev/next, loop, shuffle, seek, volume
-- **Favorites & sorting** — organize by name, BPM, or length
-- **Regenerate charts** — re-detect BPM and rebuild on demand
+- **Sorting** — organize by name, BPM, or length
+- **Regenerate charts** — per song or for the whole library with one click
 - **Export/Import** individual songs, full library backups, or batch MP3 export
 
 ### 🏆 Progression & Community
-- **921 achievements** — progressive unlocks with cumulative stats
-- **Global leaderboards** — Overall (combined best) and Per-Song views
+- **915 achievements** across 143 categories with progressive unlocks
+- **Global leaderboards** — Overall (combined best), Per-Song, and Browse views
+- **Achievement leaderboard** — global unlock percentages for every achievement
 - **Browse tab** — discover and download songs uploaded by other players
-- **Cloud save/load** — encrypted sync across devices
-- **Grades** (S/A/B/C/D/F) with detailed timing graph
+- **Cloud save/load** — password-encrypted sync across devices
+- **Grades** (S/A/B/C/D/F) with a detailed timing graph
 - **Copy score to clipboard** — flex on your friends
 - **Save codes** — transfer settings between devices
 
@@ -79,6 +83,16 @@ A browser-based rhythm game that auto-generates beat-matched charts from your ow
 | **7K** | `S` `D` `F` `Space` `J` `K` `L` |
 | **8K** | `S` `D` `F` `Space` `J` `K` `L` `;` |
 
+All keys are remappable in **Settings → Controls**.
+
+### In-game shortcuts
+
+| Key | Action |
+|-----|--------|
+| `Esc` | Pause / resume |
+| `R` | Restart song |
+| `F3` | Toggle the timing diagnostic overlay |
+
 ### Mini player shortcuts
 
 | Key | Action |
@@ -91,16 +105,19 @@ A browser-based rhythm game that auto-generates beat-matched charts from your ow
 
 ## 📊 Judgments & Scoring
 
-| Judgment | Window | Base Points |
-|----------|--------|-------------|
+| Judgment | Window (Normal) | Tap Points |
+|----------|-----------------|------------|
 | ✨ **Marvelous** | ±22ms | 350 |
 | 💎 **Perfect** | ±45ms | 300 |
 | 🟢 **Great** | ±90ms | 200 |
 | 🔵 **Good** | ±135ms | 100 |
 | 🔴 **Miss** | ±180ms | 0 |
 
-- Combo multiplier ramps up to **×4** at 50+ combo
-- Final score normalized to **1,000,000 max** for fair leaderboard comparison
+Timing windows are configurable: **Lenient**, **Normal** (above), or **Strict** (±15/30/60/90/120ms).
+
+Hold notes award 100 points on press, 5 points per tick while held, and 200 on clear.
+
+Scores are normalized to **1,000,000 max**: your run is compared against a theoretical perfect run of the same chart, so scores are comparable across songs of any length.
 
 ## 🎵 Free Music Sources
 
@@ -120,6 +137,7 @@ All copyright-free or permissive license:
 - **`index.html`** — the entire game (open and play)
 - **`sw.js`** — service worker for offline caching
 - **`banner.svg`** — the repo banner you see above
+- **`.github/workflows/deploy.yml`** — GitHub Pages deployment
 
 ## 💡 Coming soon
 
