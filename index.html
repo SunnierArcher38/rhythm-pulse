@@ -967,6 +967,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+let touchLanesVisible = false;
 let gradientCache = {};
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; gradientCache = {}; }
 resize();
@@ -1135,7 +1136,7 @@ function estimateBPM(beats) {
   const intervals = [];
   for (let i = 1; i < beats.length; i++) {
     const diff = beats[i] - beats[i - 1];
-    if (diff > 0.15 && diff < 2.0) intervals.push(diff);
+    if (diff > 0.12 && diff < 2.0) intervals.push(diff);
   }
   if (intervals.length < 3) return 140;
   
@@ -1148,17 +1149,29 @@ function estimateBPM(beats) {
       const nearest = Math.round(ratio);
       if (nearest >= 1 && nearest <= 4) {
         const err = Math.abs(ratio - nearest);
-        if (err < 0.2) score += 1 - err;
+        // Gaussian in the error: an exact 2x match must beat an approximate 1x match
+        if (err < 0.25) score += Math.exp(-(err * err) / 0.005) / nearest;
       }
     }
     return score;
   };
   
   // Search every tempo, with a mild prior for the musical 90-180 range
-  let bestBpm = 140, bestScore = -1;
-  for (let bpm = 60; bpm <= 240; bpm++) {
-    const sc = scoreAt(bpm) * (bpm >= 90 && bpm <= 180 ? 1.1 : 1.0);
+  let bestBpm = 0, bestScore = 0;
+  for (let bpm = 60; bpm <= 220; bpm++) {
+    const raw = scoreAt(bpm);
+    if (raw <= 0) continue;
+    const sc = raw * (bpm >= 90 && bpm <= 180 ? 1.05 : 1.0);
     if (sc > bestScore) { bestScore = sc; bestBpm = bpm; }
+  }
+  
+  if (!bestBpm) {
+    // Nothing explained the beats: fall back to the median interval
+    intervals.sort((a, b) => a - b);
+    const med = intervals[Math.floor(intervals.length / 2)] || 0.5;
+    bestBpm = Math.round(60 / med);
+    while (bestBpm > 200) bestBpm = Math.round(bestBpm / 2);
+    while (bestBpm < 60) bestBpm *= 2;
   }
   
   return bestBpm;
@@ -2027,7 +2040,6 @@ function updateFPS() {
 function drawFPS() { if (!showFPS) return; ctx.font = 'bold 14px monospace'; ctx.fillStyle = fps >= 55 ? '#4dff88' : fps >= 30 ? '#ff9d4d' : '#ff4d4d'; ctx.textAlign = 'left'; ctx.fillText(`${fps} FPS`, 10, canvas.height - 10); }
 
 function getLaneX(lane) { const totalWidth = gameState.noteSize * currentLaneCount + (currentLaneCount - 1) * 4; const startX = Math.floor((canvas.width - totalWidth) / 2); return startX + lane * (gameState.noteSize + 4); }
-let touchLanesVisible = false;
 function getHitY() {
   if (scrollDirection === 'upscroll') return canvas.height * 0.15;
   const y = canvas.height * 0.85;
