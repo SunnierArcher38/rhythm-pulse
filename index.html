@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -1014,7 +1014,7 @@ function applyRateAt(pos) {
   if (!isPlaying || !audioSource) return;
   const rate = getGameplayRate();
   audioSource.playbackRate.value = rate;
-  const latency = (audioCtx && (audioCtx.outputLatency || audioCtx.baseLatency)) || 0;
+  const latency = audioCtx ? Math.max(audioCtx.outputLatency || 0, audioCtx.baseLatency || 0) : 0;
   audioStartTime = audioCtx.currentTime - latency - pos / rate;
 }
 
@@ -1045,7 +1045,7 @@ function stopAudio() { if (audioSource) { try { audioSource.stop(); } catch(e) {
 function getCurrentTime() {
   if (!isPlaying) return audioPausedAt;
   const rate = getGameplayRate();
-  const latency = (audioCtx && (audioCtx.outputLatency || audioCtx.baseLatency)) || 0;
+  const latency = audioCtx ? Math.max(audioCtx.outputLatency || 0, audioCtx.baseLatency || 0) : 0;
   const elapsed = (audioCtx.currentTime - audioStartTime) - latency;
   return Math.max(0, elapsed) * rate;
 }
@@ -1754,6 +1754,10 @@ function updateDiagnosticOverlay(lane, noteTime, currentTime, distMs, judgment, 
     `nightcore: ${nightcoreEnabled}`,
     `chart notes: ${gameState.chart.length}`
   ];
+  if (gameState.hitTimings.length) {
+    const mean = gameState.hitTimings.reduce((a, b) => a + b, 0) / gameState.hitTimings.length;
+    lines.push(`mean: ${mean.toFixed(1)} ms (${gameState.hitTimings.length} hits)`);
+  }
   document.getElementById('diagnosticOverlay').textContent = lines.join('\n');
 }
 
@@ -3648,7 +3652,7 @@ async function downloadSong(idx, btn) {
     a.href = url;
     a.download = `${song.name}.mp3`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
     btn.textContent = '✅';
     setTimeout(() => { btn.textContent = originalText; btn.disabled = false; }, 2000);
   } catch (err) {
@@ -3680,7 +3684,7 @@ async function downloadFile(data, baseName, ext) {
   a.href = url;
   a.download = `${baseName}.${ext}`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 async function compressWithSongs(metadata, songs) {
@@ -3771,7 +3775,7 @@ async function exportSongCode(idx, btn) {
     a.href = url;
     a.download = `${song.name.replace(/[^a-z0-9]/gi, '_')}.rpsong`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
     btn.textContent = '✅';
     setTimeout(() => { btn.textContent = originalText; btn.disabled = false; }, 2000);
   } catch (err) {
@@ -5195,23 +5199,23 @@ function updateMediaSession() {
   } else {
     navigator.mediaSession.metadata = null;
   }
-  navigator.mediaSession.setActionHandler('play', () => {
-    if (previewSong && !previewPlaying) previewPlay(previewSong);
+  try { navigator.mediaSession.setActionHandler('play', () => {
+    if (previewSong && !previewPlaying) previewPlay(previewSong); } catch(e) {}
   });
-  navigator.mediaSession.setActionHandler('pause', () => {
-    if (previewPlaying) previewPause();
+  try { navigator.mediaSession.setActionHandler('pause', () => {
+    if (previewPlaying) previewPause(); } catch(e) {}
   });
-  navigator.mediaSession.setActionHandler('previoustrack', () => {
-    document.getElementById('playerPrevBtn').click();
+  try { navigator.mediaSession.setActionHandler('previoustrack', () => {
+    document.getElementById('playerPrevBtn').click(); } catch(e) {}
   });
-  navigator.mediaSession.setActionHandler('nexttrack', () => {
-    document.getElementById('playerNextBtn').click();
+  try { navigator.mediaSession.setActionHandler('nexttrack', () => {
+    document.getElementById('playerNextBtn').click(); } catch(e) {}
   });
-  navigator.mediaSession.setActionHandler('stop', () => {
-    previewStop();
+  try { navigator.mediaSession.setActionHandler('stop', () => {
+    previewStop(); } catch(e) {}
   });
-  navigator.mediaSession.setActionHandler('seekto', (details) => {
-    if (details.seekTime != null) previewSeek(details.seekTime / (previewSong?.audioBuffer?.duration || previewSong?.duration || 1));
+  try { navigator.mediaSession.setActionHandler('seekto', (details) => {
+    if (details.seekTime != null) previewSeek(details.seekTime / (previewSong?.audioBuffer?.duration || previewSong?.duration || 1)); } catch(e) {}
   });
 }
 
@@ -5478,6 +5482,7 @@ function getCloudPassword() {
 }
 
 async function encryptSaveData(plaintext, password) {
+  if (!window.crypto || !crypto.subtle) throw new Error('Cloud save requires HTTPS');
   const enc = new TextEncoder();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -5502,6 +5507,7 @@ async function encryptSaveData(plaintext, password) {
 }
 
 async function decryptSaveData(encoded, password) {
+  if (!window.crypto || !crypto.subtle) throw new Error('Cloud save requires HTTPS');
   const enc = new TextEncoder();
   const combined = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
   const salt = combined.slice(0, 16);
@@ -6306,7 +6312,7 @@ document.getElementById('slExportMP3s').addEventListener('click', async () => {
   a.href = url;
   a.download = 'rhythm-pulse-songs.zip';
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
   showToast(`Exported ${exported} songs as ZIP`);
 });
 document.getElementById('slSaveAll').addEventListener('click', () => {
