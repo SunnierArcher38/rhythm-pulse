@@ -5411,6 +5411,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       .from('scores')
       .select('*')
       .neq('song_name', '__CLOUD_SAVE__')
+      .neq('song_name', '__ACHIEVEMENTS__')
       .then(({ data, error }) => {
         if (error) {
           list.innerHTML = `<div class="lb-error">Failed to load: ${error.message}</div>`;
@@ -5425,7 +5426,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
         data.forEach(entry => {
           if (difficulty !== 'all' && entry.difficulty !== difficulty) return;
           
-          const key = entry.player_name.toLowerCase();
+          const key = (entry.player_name || "unknown").toLowerCase();
           if (!playerScores[key]) {
             playerScores[key] = { player_name: entry.player_name, totalScore: 0, songs: new Set(), bestScores: {} };
           }
@@ -5479,6 +5480,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       .from('scores')
       .select('*')
       .neq('song_name', '__CLOUD_SAVE__')
+      .neq('song_name', '__ACHIEVEMENTS__')
       .order('score', { ascending: false });
     query = query.order('modifiers', { ascending: false });
     
@@ -5521,7 +5523,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
           if (rank === 1) rankClass = 'gold';
           else if (rank === 2) rankClass = 'silver';
           else if (rank === 3) rankClass = 'bronze';
-          const isYou = entry.player_name.toLowerCase() === playerName;
+          const isYou = (entry.player_name || "unknown").toLowerCase() === playerName;
           const gradeClass = `grade-${entry.grade}`;
           const owned = songs.some(s => s.name === entry.song_name);
           html += `<div class="lb-entry${isYou ? ' you' : ''}">
@@ -5541,7 +5543,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       } else {
         const perPlayer = {};
         data.forEach(entry => {
-          const key = entry.player_name.toLowerCase();
+          const key = (entry.player_name || "unknown").toLowerCase();
           if (!perPlayer[key] || entry.score > perPlayer[key].score) {
             perPlayer[key] = entry;
           }
@@ -5557,7 +5559,7 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
           if (rank === 1) rankClass = 'gold';
           else if (rank === 2) rankClass = 'silver';
           else if (rank === 3) rankClass = 'bronze';
-          const isYou = entry.player_name.toLowerCase() === playerName;
+          const isYou = (entry.player_name || "unknown").toLowerCase() === playerName;
           const gradeClass = `grade-${entry.grade}`;
           let songUrl = '';
           try { const judgments = entry.judgments ? JSON.parse(entry.judgments) : {}; songUrl = judgments.download_url || ''; } catch {}
@@ -5745,6 +5747,7 @@ function populateSongSelector() {
       .from('scores')
       .select('song_name')
       .neq('song_name', '__CLOUD_SAVE__')
+      .neq('song_name', '__ACHIEVEMENTS__')
       .then(({ data }) => {
         if (data) {
           data.forEach(entry => songSet.add(entry.song_name));
@@ -6287,11 +6290,24 @@ function fetchAchievementLeaderboard() {
   const list = document.getElementById('achGlobalList');
   if (!supabaseClient && !initSupabase()) { container.style.display = 'none'; return; }
   if (!supabaseClient) { container.style.display = 'none'; return; }
-  supabaseClient.from('scores').select('judgments').eq('song_name', '__ACHIEVEMENTS__').then(({ data, error }) => {
+  supabaseClient.from('scores').select('player_name,judgments').eq('song_name', '__ACHIEVEMENTS__').then(({ data, error }) => {
     if (error || !data || data.length === 0) { container.style.display = 'none'; return; }
-    const total = data.length;
-    const counts = {};
+    // Dedupe by player (keep the row with the most achievements) so duplicate syncs don't skew percentages
+    const byPlayer = {};
     data.forEach(row => {
+      const p = row.player_name || 'unknown';
+      const prev = byPlayer[p];
+      if (!prev) { byPlayer[p] = row; return; }
+      try {
+        const cur = (JSON.parse(row.judgments).ids || []).length;
+        const old = (JSON.parse(prev.judgments).ids || []).length;
+        if (cur > old) byPlayer[p] = row;
+      } catch (e) {}
+    });
+    const rows = Object.values(byPlayer);
+    const total = rows.length;
+    const counts = {};
+    rows.forEach(row => {
       try {
         const j = JSON.parse(row.judgments);
         if (j.ids) j.ids.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
