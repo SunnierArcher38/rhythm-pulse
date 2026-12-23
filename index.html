@@ -964,7 +964,18 @@ const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
 resize();
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { resize(); clampNoteSizeToScreen(); });
+
+function clampNoteSizeToScreen() {
+  const maxSize = Math.max(24, Math.floor((window.innerWidth - 16) / currentLaneCount) - 4);
+  if (gameState.noteSize > maxSize) {
+    gameState.noteSize = maxSize;
+    const el = document.getElementById('noteSize');
+    if (el) { el.value = maxSize; }
+    const val = document.getElementById('noteSizeVal');
+    if (val) val.textContent = maxSize;
+  }
+}
 
 let audioCtx = null, audioSource = null, audioBuffer = null, audioStartTime = 0, audioPausedAt = 0, isPlaying = false, currentVolume = 0.8, gainNode = null;
 
@@ -3207,6 +3218,7 @@ function calculateMaxPossible(chart) {
 async function startGame(song, difficulty) {
   previewStop();
   currentLaneCount = parseInt(document.getElementById('laneCount').value) || 4; invalidateLaneCache();
+  clampNoteSizeToScreen();
   gameState.song = song; gameState.difficulty = difficulty;
   
   try {
@@ -3705,11 +3717,16 @@ const fileInput = document.getElementById('fileInput');
 
 async function handleFiles(files) {
   for (const file of files) {
-    if (isAudioFile(file)) addSong(file);
+    if (isAudioFile(file)) await addSong(file);
+    else showToast(`Not an audio file: ${file.name}`, 'error');
   }
 }
 
 async function openFilePicker() {
+  if (!window.showOpenFilePicker) {
+    fileInput.click();
+    return;
+  }
   try {
     const handles = await window.showOpenFilePicker({
       multiple: true,
@@ -4131,7 +4148,8 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
 })();
 
 let listeningForLane = null;
-document.getElementById('keybindBtn').addEventListener('click', () => { document.getElementById('keybindModal').classList.add('active'); renderKeybinds(); });
+let keybindSnapshot = null;
+document.getElementById('keybindBtn').addEventListener('click', () => { keybindSnapshot = JSON.parse(JSON.stringify(customKeys)); document.getElementById('keybindModal').classList.add('active'); renderKeybinds(); });
 
 document.getElementById('musicBrowserModal').addEventListener('click', (e) => {
   if (e.target.id === 'musicBrowserModal') {
@@ -4537,8 +4555,13 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
 });
 
 document.getElementById('keybindReset').addEventListener('click', () => { customKeys = {}; saveKeys(); renderKeybinds(); });
-document.getElementById('keybindCancel').addEventListener('click', () => { document.getElementById('keybindModal').classList.remove('active'); });
-document.getElementById('keybindSave').addEventListener('click', () => { addStat('keybind_changed', 1); checkProgressiveAchievements('keybind_changed', getStat('keybind_changed')); saveKeys(); document.getElementById('keybindModal').classList.remove('active'); });
+document.getElementById('keybindCancel').addEventListener('click', () => {
+  if (keybindSnapshot) customKeys = keybindSnapshot;
+  listeningForLane = null;
+  invalidateLaneCache();
+  document.getElementById('keybindModal').classList.remove('active');
+});
+document.getElementById('keybindSave').addEventListener('click', () => { addStat('keybind_changed', 1); checkProgressiveAchievements('keybind_changed', getStat('keybind_changed')); listeningForLane = null; saveKeys(); document.getElementById('keybindModal').classList.remove('active'); });
 
 function renderKeybinds() {
   const list = document.getElementById('keybindList'); const keys = getLaneKeys();
@@ -4553,12 +4576,18 @@ function renderKeybinds() {
   });
 }
 
+const RESERVED_LANE_KEYS = ['escape', 'r', 'o', 'f3'];
 document.addEventListener('keydown', (e) => {
   if (listeningForLane !== null) {
     e.preventDefault();
-    const key = e.key.toLowerCase();
+    if (e.key === 'Escape') { listeningForLane = null; renderKeybinds(); return; }
+    const key = e.key === ' ' ? ' ' : e.key.toLowerCase();
+    const laneKeys = customKeys[currentLaneCount] || [...getLaneKeys()];
+    if (RESERVED_LANE_KEYS.includes(key)) return;
+    if (laneKeys.some((k, idx) => idx !== listeningForLane && k === key)) return;
     if (!customKeys[currentLaneCount]) customKeys[currentLaneCount] = [...getLaneKeys()];
-    customKeys[currentLaneCount][listeningForLane] = key === ' ' ? ' ' : key;
+    customKeys[currentLaneCount][listeningForLane] = key;
+    invalidateLaneCache();
     listeningForLane = null; renderKeybinds();
   } else if (e.key === 'Escape' && document.getElementById('keybindModal').classList.contains('active')) {
     document.getElementById('keybindModal').classList.remove('active');
@@ -4566,7 +4595,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  if (e.target === document.getElementById('keybindModal')) { document.getElementById('keybindModal').classList.remove('active'); }
+  if (e.target === document.getElementById('keybindModal')) {
+    if (keybindSnapshot) customKeys = keybindSnapshot;
+    listeningForLane = null; invalidateLaneCache();
+    document.getElementById('keybindModal').classList.remove('active');
+  }
 });
 
 document.querySelectorAll('.organizer-btn').forEach(btn => {
@@ -6223,11 +6256,13 @@ function normalizeText(text) {
 function containsBlockedWords(name) {
   const normalized = normalizeText(name);
   if (normalized.length < 2) return false;
+  const tokens = String(name).toLowerCase().split(/[^a-z0-9]+/).map(t => normalizeText(t)).filter(Boolean);
   return BLOCKED_WORDS.some(word => {
     const normalizedWord = normalizeText(word);
-    if (normalized.includes(normalizedWord)) return true;
-    if (normalizedWord.length > 3 && normalized.includes(normalizedWord)) return true;
-    return false;
+    if (!normalizedWord) return false;
+    // Short words only match as whole tokens so ordinary names (Will, Connor, Madison, Michelle...) pass
+    if (normalizedWord.length <= 3) return tokens.includes(normalizedWord);
+    return normalized.includes(normalizedWord);
   });
 }
 
