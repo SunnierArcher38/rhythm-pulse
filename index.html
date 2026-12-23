@@ -4854,7 +4854,8 @@ function drawMenuVisualizer() {
   if (!analyser || (!previewPlaying && !menuCachedVisualizerData)) return;
   if (previewPlaying) {
     analyser.getByteFrequencyData(visualizerData);
-    menuCachedVisualizerData = new Uint8Array(visualizerData);
+    if (!menuCachedVisualizerData || menuCachedVisualizerData.length !== visualizerData.length) menuCachedVisualizerData = new Uint8Array(visualizerData.length);
+    menuCachedVisualizerData.set(visualizerData);
   } else {
     visualizerData = menuCachedVisualizerData;
   }
@@ -5000,7 +5001,9 @@ function updatePreviewProgress() {
   const current = previewVirtualTime;
   const progress = Math.min(current / duration, 1);
   document.getElementById('playerProgressBar').style.width = (progress * 100) + '%';
-  document.getElementById('playerTime').textContent = `${formatTime(current)} / ${formatTime(duration)}`;
+  const timeStr = `${formatTime(current)} / ${formatTime(duration)}`;
+  const timeEl = document.getElementById('playerTime');
+  if (timeEl.textContent !== timeStr) timeEl.textContent = timeStr;
   drawPlayerWaveform();
   if (current >= duration) {
     if (previewShuffle && songs.length > 1) {
