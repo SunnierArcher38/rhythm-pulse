@@ -1028,7 +1028,8 @@ function playAudio(offset = 0) {
   const rate = getGameplayRate();
   audioSource.playbackRate.value = rate;
   audioSource.start(0, offset);
-  audioStartTime = audioCtx.currentTime - offset / rate;
+  const latency = Math.max(audioCtx.outputLatency || 0, audioCtx.baseLatency || 0);
+  audioStartTime = audioCtx.currentTime - latency - offset / rate;
   isPlaying = true;
   setupVisualizer();
 }
@@ -1436,7 +1437,7 @@ let customKeys = {};
 let currentNoteStyle = 'circles';
 let currentColorScheme = 'neon';
 
-let cachedLaneKeys = null, cachedLaneKeysStamp = 0, cachedLaneColors = null, cachedLaneColorsStamp = 0, laneConfigStamp = 0;
+let cachedLaneKeys = null, cachedLaneKeysStamp = -1, cachedLaneColors = null, cachedLaneColorsStamp = -1, laneConfigStamp = 0;
 function getLaneKeys() {
   if (cachedLaneKeysStamp !== laneConfigStamp) {
     const saved = localStorage.getItem('rhythmPulseKeys');
@@ -1499,8 +1500,10 @@ let activeModifiers = [];
 let laneMapping = [];
 let timingWindow = 'normal', scrollDirection = 'downscroll', healthMode = 'normal';
 function safeParse(str, fallback) { try { const v = JSON.parse(str); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
-let currentSort = 'name', favorites = safeParse(localStorage.getItem('rhythmPulseFavorites'), []);
-let achievements = safeParse(localStorage.getItem('rhythmPulseAchievements'), {});
+function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+let currentSort = 'name', favorites = safeParse(lsGet('rhythmPulseFavorites'), []);
+let achievements = safeParse(lsGet('rhythmPulseAchievements'), {});
 let songDB = null, dbReady = false;
 
 const TIMING_WINDOWS = {
@@ -1672,10 +1675,10 @@ function generateAchievements() {
 
 const ACHIEVEMENTS = generateAchievements();
 
-let achievementStats = safeParse(localStorage.getItem('rhythmPulseAchievementStats'), {});
+let achievementStats = safeParse(lsGet('rhythmPulseAchievementStats'), {});
 function getStat(id) { return achievementStats[id] || 0; }
-function addStat(id, val) { achievementStats[id] = (achievementStats[id] || 0) + val; localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(achievementStats)); }
-function setStat(id, val) { achievementStats[id] = Math.max(achievementStats[id] || 0, val); localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(achievementStats)); }
+function addStat(id, val) { achievementStats[id] = (achievementStats[id] || 0) + val; lsSet('rhythmPulseAchievementStats', JSON.stringify(achievementStats)); }
+function setStat(id, val) { achievementStats[id] = Math.max(achievementStats[id] || 0, val); lsSet('rhythmPulseAchievementStats', JSON.stringify(achievementStats)); }
 
 function initIndexedDB() {
   return new Promise((resolve) => {
@@ -1766,7 +1769,7 @@ function checkAchievement(id) {
   const ach = ACHIEVEMENTS[id];
   if (!ach) return;
   achievements[id] = true;
-  localStorage.setItem('rhythmPulseAchievements', JSON.stringify(achievements));
+  lsSet('rhythmPulseAchievements', JSON.stringify(achievements));
   playAchievementSound();
   showAchievementPopup(ach.name, ach.icon);
   syncAchievements();
@@ -3320,6 +3323,10 @@ async function startGame(song, difficulty) {
   if (!lanesFit) {
     song.charts[difficulty] = generateChart(beats, difficulty, getAudioDuration());
   }
+  if (!song.charts[difficulty].length) {
+    showToast('No notes could be generated for this song', 'error');
+    return;
+  }
   
   gameState.chart = song.charts[difficulty].map(n => ({...n}));
   
@@ -3479,6 +3486,9 @@ function updateSongList() {
     case 'bpm': sortedSongs.sort((a, b) => (a.bpm || 0) - (b.bpm || 0)); break;
     case 'length': sortedSongs.sort((a, b) => (a.duration || 0) - (b.duration || 0)); break;
     case 'favorites': sortedSongs = sortedSongs.filter(s => s.isFavorite); break;
+  }
+  if (sortedSongs.length === 0) {
+    list.innerHTML = '<div style="padding:1rem;text-align:center;color:var(--text-dim);font-size:0.85rem;">No songs yet - drop an audio file above or click to browse</div>';
   }
   for (const song of sortedSongs) {
     const originalIndex = songs.indexOf(song);
@@ -4262,6 +4272,7 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
 });
 
 (function loadSettings() {
+  try {
   const fpsSaved = localStorage.getItem('rhythmPulseShowFPS');
   showFPS = fpsSaved === null ? true : fpsSaved === '1';
   document.getElementById('fpsToggle').textContent = showFPS ? 'ON' : 'OFF';
@@ -4296,6 +4307,7 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
   });
   const hm = localStorage.getItem('rhythmPulseHealthMode');
   if (hm) { healthMode = hm; document.getElementById('healthMode').value = hm; const hi = document.getElementById('healthModeIndicator'); if (hi) hi.textContent = hm !== 'normal' ? hm.toUpperCase() : ''; }
+  } catch (e) { console.warn('Settings load failed:', e); }
 })();
 
 let listeningForLane = null;
@@ -5304,7 +5316,7 @@ function gameLoop() {
   drawFPS();
   requestAnimationFrame(gameLoop);
 }
-initIndexedDB().then(() => {
+initIndexedDB().catch(() => {}).then(() => {
   if (!localStorage.getItem('rhythmPulseFirstLaunch')) {
     localStorage.setItem('rhythmPulseFirstLaunch', 'true');
     checkAchievement('first_login_1');
@@ -5329,7 +5341,7 @@ initIndexedDB().then(() => {
         });
       }
     }
-    if (songs.length > 0) updateSongList();
+    updateSongList();
     const toRegen = songs.filter(s => !['easy', 'normal', 'hard', 'insane'].every(d => (s.charts || {})[d]));
     for (const song of toRegen) {
       try {
@@ -6309,6 +6321,7 @@ document.getElementById('slLoadSongs').addEventListener('click', () => {
 });
 document.getElementById('slExportMP3s').addEventListener('click', async () => {
   document.getElementById('saveLoadModal').classList.remove('active');
+  if (typeof JSZip === 'undefined') { showToast('ZIP export is unavailable offline', 'error'); return; }
   addStat('export_song', 1); checkProgressiveAchievements('export_song', getStat('export_song'));
   const hasData = songs.some(s => s.rawData);
   if (!hasData) { showToast('No songs with audio data to export', 'error'); return; }
