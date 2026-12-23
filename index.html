@@ -2665,6 +2665,7 @@ function updateHoldingNotes() {
   const activationWindow = Math.max(tw.miss / 1000, 0.15);
   
   for (const note of gameState.chart) {
+    if (gameState.mode !== 'playing') break;
     if (note.type !== 'hold' || note.missed || note.completed || note.broken) continue;
     
     if (!note.activated) {
@@ -2746,6 +2747,7 @@ function updateHoldingNotes() {
       if (note.tickFlash) note.tickFlash *= 0.9;
       
       if (currentTime >= note.endTime) {
+        while (note.endTime - note.lastTickTime >= 0.1 - 1e-9) { note.lastTickTime += 0.1; gameState.score += 5; }
         note.holding = false;
         note.completed = true;
         gameState.score += 200;
@@ -2767,6 +2769,7 @@ function checkMissedNotes() {
   const tw = getCurrentTimingWindows();
   const missBuffer = 0.02;
   for (const note of gameState.chart) {
+    if (gameState.mode !== 'playing') break;
     if (note.type === 'hold') continue;
     if (!note.hit && !note.missed && note.time < currentTime - (tw.miss / 1000 + missBuffer)) {
       note.missed = true;
@@ -2997,7 +3000,8 @@ function showResults() {
   }
   const results = document.getElementById('results'); results.classList.add('active');
   const totalNotes = gameState.chart.length;
-  const accuracy = totalNotes > 0 ? ((gameState.judgments.marvelous * 100 + gameState.judgments.perfect * 80 + gameState.judgments.great * 60 + gameState.judgments.good * 40) / totalNotes).toFixed(2) : 0;
+  const judgedNotes = gameState.judgments.marvelous + gameState.judgments.perfect + gameState.judgments.great + gameState.judgments.good + gameState.judgments.miss;
+  const accuracy = judgedNotes > 0 ? ((gameState.judgments.marvelous * 100 + gameState.judgments.perfect * 80 + gameState.judgments.great * 60 + gameState.judgments.good * 40) / judgedNotes).toFixed(2) : 0;
   let grade, gradeClass;
   if (accuracy >= 95) { grade = 'S'; gradeClass = 'grade-S'; }
   else if (accuracy >= 90) { grade = 'A'; gradeClass = 'grade-A'; }
@@ -3006,7 +3010,7 @@ function showResults() {
   else if (accuracy >= 60) { grade = 'D'; gradeClass = 'grade-D'; }
   else { grade = 'F'; gradeClass = 'grade-F'; }
   const songName = gameState.song ? gameState.song.name : 'Unknown';
-  const isNewHigh = (!autoplayEnabled && !practiceMode) ? saveHighScore(songName, gameState.difficulty, gameState.score, accuracy, gameState.maxCombo, grade) : false;
+  const isNewHigh = (!autoplayEnabled && !practiceMode && !gameState.usedPractice) ? saveHighScore(songName, gameState.difficulty, gameState.score, accuracy, gameState.maxCombo, grade) : false;
   document.getElementById('resultsGrade').textContent = grade;
   document.getElementById('resultsGrade').className = `results-grade ${gradeClass}`;
   document.getElementById('resultsSongName').textContent = songName + (activeModifiers.length > 0 ? ` [${activeModifiers.map(m => m.toUpperCase()).join(', ')}]` : '');
@@ -3207,7 +3211,8 @@ function showResults() {
 function copyScoreToClipboard() {
   const songName = gameState.song ? gameState.song.name : 'Unknown';
   const totalNotes = gameState.chart.length;
-  const accuracy = totalNotes > 0 ? ((gameState.judgments.marvelous * 100 + gameState.judgments.perfect * 80 + gameState.judgments.great * 60 + gameState.judgments.good * 40) / totalNotes).toFixed(2) : 0;
+  const judgedNotes = gameState.judgments.marvelous + gameState.judgments.perfect + gameState.judgments.great + gameState.judgments.good + gameState.judgments.miss;
+  const accuracy = judgedNotes > 0 ? ((gameState.judgments.marvelous * 100 + gameState.judgments.perfect * 80 + gameState.judgments.great * 60 + gameState.judgments.good * 40) / judgedNotes).toFixed(2) : 0;
   let grade = 'F';
   if (accuracy >= 95) grade = 'S';
   else if (accuracy >= 90) grade = 'A';
@@ -3284,10 +3289,9 @@ function calculateMaxPossible(chart) {
   if (!Array.isArray(chart)) return 0;
   const sorted = [...chart].filter(n => n && typeof n.time === 'number' && isFinite(n.time)).sort((a, b) => a.time - b.time);
   let total = 0;
-  const modMult = activeModifiers.length > 0 ? 1 + activeModifiers.length * 0.1 : 1;
   for (const note of sorted) {
     if (note.type === 'tap') {
-      total += Math.floor(350 * modMult);
+      total += 350;
     } else if (note.type === 'hold') {
       const span = (typeof note.endTime === 'number' && isFinite(note.endTime)) ? note.endTime - note.time : 0;
       const ticks = Math.max(0, Math.floor(span / 0.1));
@@ -3340,7 +3344,7 @@ async function startGame(song, difficulty) {
     }
   }
   
-  gameState.score = 0; gameState.combo = 0; gameState.maxCombo = 0; gameState.health = 100; gameState.uiHidden = false; resultsRecorded = false;
+  gameState.score = 0; gameState.combo = 0; gameState.maxCombo = 0; gameState.health = 100; gameState.uiHidden = false; resultsRecorded = false; gameState.usedPractice = false;
   gameState.maxPossibleScore = calculateMaxPossible(gameState.chart);
   gameState.judgments = { marvelous: 0, perfect: 0, great: 0, good: 0, miss: 0 };
   gameState.hitEffects = []; gameState.laneFlash = new Array(currentLaneCount).fill(0);
@@ -4139,6 +4143,7 @@ document.getElementById('healthMode').addEventListener('change', (e) => {
 document.getElementById('practiceToggle').addEventListener('click', (e) => {
   const pos = getCurrentTime();
   practiceMode = !practiceMode;
+  if (practiceMode) gameState.usedPractice = true;
   e.target.textContent = practiceMode ? 'ON' : 'OFF';
   e.target.classList.toggle('off', !practiceMode);
   document.getElementById('practicePanel').classList.toggle('active', practiceMode);
@@ -5409,7 +5414,7 @@ function showToast(msg, type) {
 
 function submitToLeaderboard(data) {
   if (autoplayEnabled) return;
-  if (practiceMode) return;
+  if (practiceMode || gameState.usedPractice) return;
   if (getPlayerName() === 'Anonymous') return;
   if (!autoSubmitScores) return;
   if (!supabaseClient) {
