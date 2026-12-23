@@ -34,7 +34,7 @@
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: var(--bg-primary); overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; color: var(--text); user-select: none; -webkit-tap-highlight-color: transparent; }
-#game-container { position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+#game-container { position: relative; width: 100vw; height: 100vh; height: 100dvh; display: flex; justify-content: center; align-items: center; }
 canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 @keyframes floatUp { 0% { transform: translateY(100vh) rotate(0deg); opacity: 0; } 10% { opacity: 0.6; } 90% { opacity: 0.6; } 100% { transform: translateY(-10vh) rotate(360deg); opacity: 0; } }
 .floating-note { position: fixed; font-size: 1.5rem; opacity: 0; pointer-events: none; z-index: 0; animation: floatUp linear infinite; }
@@ -619,7 +619,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 @media (max-width: 768px) {
   input[type="text"], input[type="password"], input[type="search"], textarea { font-size: 16px !important; }
 }
-button, a, input, select, textarea { touch-action: manipulation; }
+button, a, input, select, textarea, .song-item, .lb-entry, #touch-lanes { touch-action: manipulation; }
 </style>
 <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -630,6 +630,7 @@ button, a, input, select, textarea { touch-action: manipulation; }
   <div id="touch-lanes"></div>
   <div id="countdown"><span class="count-text"></span></div>
   <button class="ui-toggle-btn" id="uiToggle" title="Toggle UI">👁</button>
+  <button class="ui-toggle-btn" id="pauseBtn" title="Pause" style="display:none;">⏸</button>
   <div id="main-menu" class="hidden">
     <div class="menu-logo">RHYTHM PULSE</div>
     <div class="menu-subtitle">Drop your music. Play instantly.</div>
@@ -971,11 +972,12 @@ button, a, input, select, textarea { touch-action: manipulation; }
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-let touchLanesVisible = false;
+let touchLanesVisible = false, touchLanesHeight = 0;
 let gradientCache = {};
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; gradientCache = {}; }
 resize();
 window.addEventListener('resize', () => { resize(); clampNoteSizeToScreen(); });
+document.getElementById('pauseBtn').addEventListener('click', () => { if (gameState.mode === 'playing') showPause(); });
 
 function clampNoteSizeToScreen() {
   const maxSize = Math.max(30, Math.floor((window.innerWidth - 16) / currentLaneCount) - 4);
@@ -2061,7 +2063,7 @@ function getHitY() {
   if (scrollDirection === 'upscroll') return canvas.height * 0.15;
   const y = canvas.height * 0.85;
   // Keep the judgment line above the on-screen touch lanes on phones
-  return touchLanesVisible ? Math.min(y, canvas.height - 234) : y;
+  return touchLanesVisible ? Math.min(y, canvas.height - touchLanesHeight - 60) : y;
 }
 function timeToY(time, now) { const currentTime = now !== undefined ? now : getCurrentTime() + gameState.audioOffset / 1000; const timeDiff = time - currentTime; const pixelsPerSecond = gameState.scrollSpeed * 60; return scrollDirection === 'upscroll' ? getHitY() + timeDiff * pixelsPerSecond : getHitY() - timeDiff * pixelsPerSecond; }
 
@@ -4017,8 +4019,11 @@ canvas.addEventListener('touchmove', (e) => {
 
 function updateTouchLanes() {
   const container = document.getElementById('touch-lanes');
-  const isMobile = window.innerWidth <= 768;
+  const isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  const isMobile = isTouch || window.innerWidth <= 768;
   touchLanesVisible = isMobile && (gameState.mode === 'playing' || gameState.mode === 'countdown');
+  const pauseBtn = document.getElementById('pauseBtn');
+  if (pauseBtn) pauseBtn.style.display = (isMobile && gameState.mode === 'playing') ? 'flex' : 'none';
   container.style.display = touchLanesVisible ? 'flex' : 'none';
   if (!touchLanesVisible) { container.innerHTML = ''; return; }
   const keys = getLaneKeys();
@@ -4059,6 +4064,7 @@ function updateTouchLanes() {
     div.addEventListener('touchcancel', endTouch, { passive: false });
     container.appendChild(div);
   }
+  touchLanesHeight = container.offsetHeight || 0;
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -4153,7 +4159,7 @@ function syncVolume(v) {
   previousVolume = v;
 }
 document.getElementById('volume').addEventListener('input', (e) => { syncVolume(parseInt(e.target.value)); addStat('volume_changed', 1); checkProgressiveAchievements('volume_changed', getStat('volume_changed')); });
-document.getElementById('laneCount').addEventListener('input', (e) => { currentLaneCount = parseInt(e.target.value); invalidateLaneCache(); for (const s of songs) s.charts = {}; localStorage.setItem('rhythmPulseLaneCount', e.target.value); document.getElementById('laneCountVal').textContent = e.target.value; addStat('lane_changed', 1); checkProgressiveAchievements('lane_changed', getStat('lane_changed')); });
+document.getElementById('laneCount').addEventListener('input', (e) => { currentLaneCount = parseInt(e.target.value); invalidateLaneCache(); clampNoteSizeToScreen(); for (const s of songs) s.charts = {}; localStorage.setItem('rhythmPulseLaneCount', e.target.value); document.getElementById('laneCountVal').textContent = e.target.value; addStat('lane_changed', 1); checkProgressiveAchievements('lane_changed', getStat('lane_changed')); });
 
 document.getElementById('hitSoundToggle').addEventListener('click', (e) => {
   hitSoundEnabled = !hitSoundEnabled; addStat('hit_sound_toggle', 1); checkProgressiveAchievements('hit_sound_toggle', getStat('hit_sound_toggle'));
