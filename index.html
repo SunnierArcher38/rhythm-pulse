@@ -3338,8 +3338,8 @@ async function startGame(song, difficulty) {
   hideResults(); hidePause(); document.getElementById('song-select').classList.add('hidden');
   document.getElementById('uiToggle').style.display = 'none';
   document.getElementById('timingGraph').classList.remove('active');
-  document.getElementById('accuracyDisplay').style.display = (practiceMode || true) ? 'block' : 'none';
-  document.getElementById('judgmentCounter').style.display = (practiceMode || true) ? 'block' : 'none';
+  document.getElementById('accuracyDisplay').style.display = 'block';
+  document.getElementById('judgmentCounter').style.display = 'block';
   document.getElementById('songOrganizer').style.display = 'none';
   const healthIndicator = document.getElementById('healthModeIndicator');
   healthIndicator.textContent = healthMode !== 'normal' ? healthMode.toUpperCase() : '';
