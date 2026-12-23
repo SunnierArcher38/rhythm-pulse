@@ -4094,6 +4094,7 @@ document.getElementById('audioOffset').addEventListener('input', (e) => { gameSt
 document.getElementById('scrollSpeed').addEventListener('input', (e) => { gameState.scrollSpeed = parseInt(e.target.value); localStorage.setItem('rhythmPulseScrollSpeed', e.target.value); document.getElementById('scrollSpeedVal').textContent = e.target.value; addStat('scroll_speed_changed', 1); checkProgressiveAchievements('scroll_speed_changed', getStat('scroll_speed_changed')); });
 document.getElementById('noteSize').addEventListener('input', (e) => { gameState.noteSize = parseInt(e.target.value); localStorage.setItem('rhythmPulseNoteSize', e.target.value); document.getElementById('noteSizeVal').textContent = e.target.value; addStat('note_size_changed', 1); checkProgressiveAchievements('note_size_changed', getStat('note_size_changed')); });
 function syncVolume(v) {
+  if (v > 0 && previewMuted) { previewMuted = false; const mb = document.getElementById('playerMuteBtn'); if (mb) mb.textContent = '🔊'; }
   currentVolume = v / 100;
   if (gainNode) gainNode.gain.value = currentVolume;
   if (previewGainNode) previewGainNode.gain.value = currentVolume * 0.8;
