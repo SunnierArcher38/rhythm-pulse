@@ -4634,9 +4634,10 @@ document.getElementById('loadAllSongsInput').addEventListener('change', async (e
 });
 
 document.getElementById('loadEverythingInput').addEventListener('change', async (e) => {
-  addStat('backup_loaded', 1); checkProgressiveAchievements('backup_loaded', getStat('backup_loaded'));
   const file = e.target.files[0];
   if (!file) return;
+  if (!confirm('Replace your current achievements, scores and settings with this backup?')) { e.target.value = ''; return; }
+  addStat('backup_loaded', 1); checkProgressiveAchievements('backup_loaded', getStat('backup_loaded'));
   showToast('Loading backup...');
   try {
     const buffer = await file.arrayBuffer();
@@ -5664,7 +5665,10 @@ async function cleanupInvalidScores() {
   }
 }
 
+let lbReqId = 0;
 function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', limit = 50) {
+  const reqId = ++lbReqId;
+  const isStale = () => reqId !== lbReqId;
   if (!supabaseClient) {
     if (!initSupabase()) {
       if (typeof supabase === 'undefined') {
@@ -5753,9 +5757,11 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
             </div>
           </div>`;
         });
+        if (isStale()) return;
         list.innerHTML = html;
       } catch (err) {
-        list.innerHTML = `<div class="lb-error">Error: ${err.message}</div>`;
+        if (isStale()) return;
+        list.innerHTML = `<div class="lb-error">Error: ${escapeHtml(err.message)}</div>`;
       }
     })();
   } else if (scope === 'per-song') {
@@ -5873,10 +5879,12 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
         list.innerHTML = '<div class="lb-empty">No scores for this filter.</div>';
         return;
       }
+      if (isStale()) return;
       list.innerHTML = html;
     }
     } catch (err) {
-      list.innerHTML = `<div class="lb-error">Error: ${err.message}</div>`;
+      if (isStale()) return;
+      list.innerHTML = `<div class="lb-error">Error: ${escapeHtml(err.message)}</div>`;
     }
     })();
     return;
@@ -5894,10 +5902,8 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       body: JSON.stringify({ prefix: '', limit: 200, offset: 0, sortBy: { column: 'name', order: 'asc' } })
     }).then(res => res.json().catch(() => null)).then(data => {
       if (!data) { list.innerHTML = '<div class="lb-error">Failed to parse storage response</div>'; return; }
-      if (data.error) { list.innerHTML = `<div class="lb-error">${escapeHtml(data.error.message || data.error)}</div>`; return; }
+      if (data.error || data.message) { list.innerHTML = `<div class="lb-error">${escapeHtml(data.message || (data.error && (data.error.message || data.error)) || 'Storage error')}</div>`; return; }
       if (!Array.isArray(data)) {
-        // Supabase returns object with error key or metadata
-        if (data.length !== undefined) { list.innerHTML = '<div class="lb-empty">No songs in storage yet. <button class="lb-filter-btn" onclick="fetchLeaderboard(\'browse\')" style="display:inline;margin-left:0.5rem;">↻ Retry</button></div>'; return; }
         list.innerHTML = `<div class="lb-error">Unexpected: ${escapeHtml(JSON.stringify(data).slice(0, 300))}</div>`; return;
       }
       if (data.length === 0) {
@@ -5926,9 +5932,12 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
           </div>
         </div>`;
       });
+      if (isStale()) return;
+      if (!html) { list.innerHTML = '<div class="lb-empty">No shared songs yet.</div>'; return; }
       list.innerHTML = html;
     }).catch(err => {
-      list.innerHTML = `<div class="lb-error">${err.message}</div>`;
+      if (isStale()) return;
+      list.innerHTML = `<div class="lb-error">${escapeHtml(err.message)}</div>`;
     });
     return;
   }
@@ -6218,6 +6227,7 @@ document.getElementById('slLoadCode').addEventListener('click', () => {
   addStat('save_code_loaded', 1); checkProgressiveAchievements('save_code_loaded', getStat('save_code_loaded'));
   const code = document.getElementById('slSaveCodeArea').value.trim();
   if (!code) { alert('Paste a save code first!'); return; }
+  if (!confirm('Replace your current achievements, scores and settings with this save code?')) return;
   try {
     const json = decodeURIComponent(escape(atob(code)));
     const data = JSON.parse(json);
