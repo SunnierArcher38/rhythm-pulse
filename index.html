@@ -2159,11 +2159,12 @@ function drawReceptors() {
   const holdState = new Array(currentLaneCount).fill(0);
   for (const note of gameState.chart) {
     if (note.time - currentTime > 0.5) break;
-    if (note.type !== 'hold' || note.missed || note.activated) continue;
+    if (note.type !== 'hold' || note.missed) continue;
     if (note.lane < currentLaneCount) {
+      if (note.holding) { holdState[note.lane] = 2; continue; }
+      if (note.activated) continue;
       const timeDiff = note.time - currentTime;
       if (timeDiff > 0 && timeDiff < 0.5) holdState[note.lane] = 1;
-      if (note.holding && !note.released) holdState[note.lane] = 2;
     }
   }
   for (let i = 0; i < currentLaneCount; i++) {
@@ -2229,13 +2230,13 @@ function drawNotes() {
     } else { if (y < -size * 3 || y > canvas.height + size) continue; }
     
     let alpha = 1;
-    if (hasHidden && !note.hit && !note.missed) {
+    if (hasHidden && !note.hit && !note.missed && !note.activated && !note.completed) {
       const distToHit = Math.abs(y - hitY);
       if (distToHit < hiddenFadeDistance) {
         alpha = Math.max(0, distToHit / hiddenFadeDistance);
       }
     }
-    if (hasSudden && !note.hit && !note.missed) {
+    if (hasSudden && !note.hit && !note.missed && !note.activated && !note.completed) {
       const distToHit = Math.abs(y - hitY);
       if (distToHit > suddenAppearDistance) {
         alpha = 0;
@@ -2694,7 +2695,7 @@ function updateHoldingNotes() {
     if (!note.activated) {
       const timeDiff = currentTime - note.time;
       
-      if (timeDiff >= -activationWindow && timeDiff <= activationWindow && gameState.activeKeys[note.lane]) {
+      if (timeDiff >= -activationWindow && timeDiff <= activationWindow && gameState.activeKeys[note.lane] && currentTime < note.endTime) {
         note.activated = true;
         note.holding = true;
         note.graceExpiry = 0;
@@ -2729,10 +2730,12 @@ function updateHoldingNotes() {
       const nearEnd = note.endTime - currentTime <= 0.05;
       
       if (!gameState.activeKeys[note.lane]) {
-        if (!note.graceExpiry) note.graceExpiry = now + holdGracePeriod;
+        if (!note.graceExpiry) { note.graceExpiry = now + holdGracePeriod; note.graceNearEnd = nearEnd; }
+        // Don't pay ticks for time the key wasn't held
+        if (note.lastTickTime < Math.min(currentTime, note.endTime)) note.lastTickTime = Math.min(currentTime, note.endTime);
         if (now >= note.graceExpiry) {
           note.holding = false;
-          if (nearEnd) {
+          if (note.graceNearEnd) {
             note.completed = true;
             gameState.score += 200;
             comboPopScale = 1; scorePopScale = 1;
@@ -2769,7 +2772,7 @@ function updateHoldingNotes() {
       }
       if (note.tickFlash) note.tickFlash *= 0.9;
       
-      if (currentTime >= note.endTime) {
+      if (currentTime >= note.endTime && (gameState.activeKeys[note.lane] || !note.graceExpiry)) {
         while (note.endTime - note.lastTickTime >= 0.1 - 1e-9) { note.lastTickTime += 0.1; gameState.score += 5; }
         note.holding = false;
         note.completed = true;
@@ -2828,10 +2831,10 @@ function updatePracticeLoop() {
   if (currentTime >= practiceLoopEnd) {
     // Reset notes in the looped section so the next pass is fully playable again
     for (const note of gameState.chart) {
-      if (note.time >= practiceLoopStart && note.time <= practiceLoopEnd) {
+      if ((note.time >= practiceLoopStart && note.time <= practiceLoopEnd) || (note.type === 'hold' && note.endTime >= practiceLoopStart && note.time <= practiceLoopEnd)) {
         note.hit = false; note.missed = false; note.holding = false; note.released = false;
         note.activated = false; note.completed = false; note.broken = false; note.tickFlash = 0;
-        note.lastTickTime = 0; note.graceExpiry = 0;
+        note.lastTickTime = 0; note.graceExpiry = 0; note.holdStartTime = 0;
       }
     }
     if (audioSource) { try { audioSource.stop(); } catch(e) {} }
@@ -3275,7 +3278,7 @@ function copyScoreToClipboard() {
 
 function hideResults() { document.getElementById('results').classList.remove('active'); updateTouchLanes(); }
 function showPause() { gameState.mode = 'paused'; pauseAudio(); gameState.activeKeys.fill(false); canvasTouchLanes.clear(); document.getElementById('pause-overlay').classList.add('active'); updateTouchLanes(); }
-function hidePause() { document.getElementById('pause-overlay').classList.remove('active'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); updateTouchLanes(); }
+function hidePause() { document.getElementById('pause-overlay').classList.remove('active'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if (gameState.chart) for (const n of gameState.chart) if (n.type === 'hold' && !n.completed && !n.broken && !n.missed) n.graceExpiry = 0; updateTouchLanes(); }
 
 function startCountdown() {
   gameState.mode = 'countdown'; gameState.countdownValue = 3; gameState.countdownTimer = performance.now();
