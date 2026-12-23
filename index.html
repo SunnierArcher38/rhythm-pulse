@@ -967,7 +967,8 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const prefersReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+let gradientCache = {};
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; gradientCache = {}; }
 resize();
 window.addEventListener('resize', () => { resize(); clampNoteSizeToScreen(); });
 
@@ -2014,14 +2015,14 @@ function updateMenuBeatZoom() {
 }
 
 let showFPS = true, fps = 0, frameTimes = [], lastFrameTime = performance.now();
+let frameTimeSum = 0;
 function updateFPS() {
   const now = performance.now();
   const delta = now - lastFrameTime;
   lastFrameTime = now;
-  frameTimes.push(delta);
-  if (frameTimes.length > 60) frameTimes.shift();
-  const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
-  fps = Math.round(1000 / avg);
+  frameTimes.push(delta); frameTimeSum += delta;
+  if (frameTimes.length > 60) frameTimeSum -= frameTimes.shift();
+  fps = Math.round(1000 / (frameTimeSum / frameTimes.length));
 }
 function drawFPS() { if (!showFPS) return; ctx.font = 'bold 14px monospace'; ctx.fillStyle = fps >= 55 ? '#4dff88' : fps >= 30 ? '#ff9d4d' : '#ff4d4d'; ctx.textAlign = 'left'; ctx.fillText(`${fps} FPS`, 10, canvas.height - 10); }
 
@@ -2110,9 +2111,13 @@ function drawBackground() {
   const hitY = getHitY();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(startX, hitY); ctx.lineTo(startX + totalWidth, hitY); ctx.stroke();
-  const glowGradient = ctx.createLinearGradient(startX, hitY - 20, startX, hitY + 20);
-  glowGradient.addColorStop(0, 'rgba(255, 255, 255, 0)'); glowGradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)'); glowGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = glowGradient; ctx.fillRect(startX, hitY - 20, totalWidth, 40);
+  const glowKey = 'hit_' + startX + '_' + hitY;
+  if (!gradientCache[glowKey]) {
+    const g = ctx.createLinearGradient(startX, hitY - 20, startX, hitY + 20);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0)'); g.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)'); g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    gradientCache[glowKey] = g;
+  }
+  ctx.fillStyle = gradientCache[glowKey]; ctx.fillRect(startX, hitY - 20, totalWidth, 40);
 }
 
 function drawReceptors() {
@@ -2308,10 +2313,7 @@ function drawHitEffects() {
     ctx.translate(x, y + offsetY);
     ctx.scale(popScale, popScale);
     ctx.fillStyle = effect.color;
-    ctx.shadowColor = effect.color;
-    ctx.shadowBlur = 20;
     ctx.fillText(effect.label, 0, 0);
-    ctx.shadowBlur = 0;
     ctx.restore();
     for (const particle of effect.particles) {
       const px = x + particle.vx * progress * 15, py = y + particle.vy * progress * 15;
@@ -2380,22 +2382,21 @@ function drawCombo() {
 }
 
 function drawComboTrails() {
+  if (comboTrailParticles.length === 0) return;
+  ctx.shadowBlur = 0;
   for (let i = comboTrailParticles.length - 1; i >= 0; i--) {
     const p = comboTrailParticles[i];
     p.x += p.vx;
     p.y += p.vy;
     p.life -= 0.03;
     if (p.life <= 0) { comboTrailParticles.splice(i, 1); continue; }
-    ctx.save();
     ctx.globalAlpha = p.life * 0.4;
     ctx.fillStyle = p.color;
-    ctx.shadowColor = p.color;
-    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 let scorePopScale = 0;
@@ -2514,10 +2515,15 @@ function drawLaneGlow() {
     const startX = Math.floor((canvas.width - totalWidth) / 2);
     ctx.save();
     ctx.globalAlpha = gameState.laneGlow[i] * 0.15;
-    const glowGradient = ctx.createLinearGradient(x, hitY - 100, x, hitY + 50);
-    glowGradient.addColorStop(0, 'transparent');
-    glowGradient.addColorStop(0.5, laneColors[i]);
-    glowGradient.addColorStop(1, 'transparent');
+    const laneGlowKey = 'lane_' + i + '_' + x + '_' + hitY + '_' + laneColors[i];
+    if (!gradientCache[laneGlowKey]) {
+      const g = ctx.createLinearGradient(x, hitY - 100, x, hitY + 50);
+      g.addColorStop(0, 'transparent');
+      g.addColorStop(0.5, laneColors[i]);
+      g.addColorStop(1, 'transparent');
+      gradientCache[laneGlowKey] = g;
+    }
+    const glowGradient = gradientCache[laneGlowKey];
     ctx.fillStyle = glowGradient;
     ctx.fillRect(x - 2, hitY - 100, gameState.noteSize + 4, 150);
     ctx.restore();
@@ -2832,7 +2838,7 @@ function drawPracticeMinimap() {
   }
 }
 
-let metronomeDots = null;
+let metronomeDots = null, lastMetronomeBeat = -1;
 function updateMetronome() {
   if (!metronomeEnabled || gameState.mode !== 'playing' || !isPlaying) return;
   if (!metronomeDots) metronomeDots = document.querySelectorAll('.metronome-dot');
@@ -2840,6 +2846,8 @@ function updateMetronome() {
   const bpm = gameState.song ? gameState.song.bpm || 140 : 140;
   const beatInterval = 60 / bpm;
   const beat = Math.floor(currentTime / beatInterval) % 4;
+  if (beat === lastMetronomeBeat) return;
+  lastMetronomeBeat = beat;
   for (let i = 0; i < metronomeDots.length; i++) {
     metronomeDots[i].classList.toggle('beat', i === beat);
   }
