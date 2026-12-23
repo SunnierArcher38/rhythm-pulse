@@ -450,7 +450,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 #closeSaveLoad:hover { background: var(--bg-hover); color: var(--text); }
 
 /* Touch lane buttons for mobile */
-#touch-lanes { position: fixed; bottom: 0; left: 0; width: 100%; display: none; justify-content: center; gap: 2px; padding: 4px; z-index: 100; }
+#touch-lanes { position: fixed; bottom: 0; left: 0; width: 100%; display: none; justify-content: center; gap: 4px; padding: 4px; z-index: 100; }
 #touch-lanes .touch-lane { flex: 1; max-width: 80px; height: 160px; background: var(--accent-dim); border: 1px solid rgba(255,102,170,0.2); border-radius: 8px 8px 0 0; touch-action: none; transition: background 0.1s; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 0.6rem; color: var(--text-dimmer); }
 #touch-lanes .touch-lane.active { background: var(--pink-dim); border-color: var(--pink); }
 
@@ -2148,6 +2148,7 @@ function drawReceptors() {
   const laneColors = getLaneColors(); const laneKeys = getLaneKeys();
   const holdState = new Array(currentLaneCount).fill(0);
   for (const note of gameState.chart) {
+    if (note.time - currentTime > 0.5) break;
     if (note.type !== 'hold' || note.missed || note.activated) continue;
     if (note.lane < currentLaneCount) {
       const timeDiff = note.time - currentTime;
@@ -2228,8 +2229,8 @@ function drawNotes() {
       const distToHit = Math.abs(y - hitY);
       if (distToHit > suddenAppearDistance) {
         alpha = 0;
-      } else if (distToHit > suddenAppearDistance * 0.5) {
-        alpha = (distToHit - suddenAppearDistance * 0.5) / (suddenAppearDistance * 0.5);
+      } else {
+        alpha = Math.min(1, (suddenAppearDistance - distToHit) / (suddenAppearDistance * 0.5));
       }
     }
     
