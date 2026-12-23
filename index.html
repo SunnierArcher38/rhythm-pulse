@@ -2628,7 +2628,7 @@ function handleKeyPress(lane) {
     if (healthMode !== 'nofail') gameState.combo = 0;
     if (healthMode === 'sudden') gameState.health = 0;
     else if (healthMode === 'drain') gameState.health = Math.max(0, gameState.health - 12);
-    else gameState.health = Math.max(0, gameState.health - 5);
+    else if (healthMode === 'normal') gameState.health = Math.max(0, gameState.health - 5);
     playHitSound('miss');
     gameState.marvelousStreak = 0;
   }
@@ -2688,7 +2688,7 @@ function updateHoldingNotes() {
         gameState.judgments.miss++;
         if (healthMode === 'sudden') gameState.health = 0;
         else if (healthMode === 'drain') gameState.health = Math.max(0, gameState.health - 12);
-        else gameState.health = Math.max(0, gameState.health - 8);
+        else if (healthMode === 'normal') gameState.health = Math.max(0, gameState.health - 8);
         playHitSound('miss');
         gameState.hitEffects.push({ lane: note.lane, label: 'MISS', color: '#ff4d4d', startTime: now, duration: 400, particles: [] });
         if (gameState.health <= 0) endGame();
@@ -2731,7 +2731,7 @@ function updateHoldingNotes() {
         note.holdStartTime = note.holdStartTime || currentTime;
         // Tick scoring every 100ms - catch up ticks lost to dropped frames, capped at the hold's end
         const tickLimit = Math.min(currentTime, note.endTime);
-        while (tickLimit - note.lastTickTime >= 0.1) {
+        while (tickLimit - note.lastTickTime >= 0.1 - 1e-9) {
           note.lastTickTime += 0.1;
           note.tickFlash = 1;
           gameState.score += 5;
@@ -2769,7 +2769,7 @@ function checkMissedNotes() {
       gameState.judgments.miss++;
       if (healthMode === 'sudden') { gameState.health = 0; }
       else if (healthMode === 'drain') { gameState.health = Math.max(0, gameState.health - 12); }
-      else { gameState.health = Math.max(0, gameState.health - 8); }
+      else if (healthMode === 'normal') { gameState.health = Math.max(0, gameState.health - 8); }
       playHitSound('miss');
       gameState.hitEffects.push({ lane: note.lane, label: 'MISS', color: '#ff4d4d', startTime: performance.now(), duration: 400, particles: [] });
       if (gameState.health <= 0) endGame();
@@ -3308,9 +3308,10 @@ async function startGame(song, difficulty) {
   
   const beats = (song.beats && song.beats.length) ? song.beats : detectBeats(audioBuffer, difficulty === 'easy' ? 0.7 : difficulty === 'normal' ? 0.55 : difficulty === 'hard' ? 0.45 : 0.35);
   song.beats = beats;
-  if (!song.charts[difficulty] || !song.charts[difficulty].length || song.chartLaneCount !== currentLaneCount) {
+  const cachedChart = song.charts[difficulty];
+  const lanesFit = cachedChart && cachedChart.length && cachedChart.every(n => n.lane < currentLaneCount);
+  if (!lanesFit) {
     song.charts[difficulty] = generateChart(beats, difficulty, getAudioDuration());
-    song.chartLaneCount = currentLaneCount;
   }
   
   gameState.chart = song.charts[difficulty].map(n => ({...n}));
@@ -3426,6 +3427,8 @@ async function addSong(file, extraProps) {
       isFavorite: favorites.includes(file.name + file.size),
       ...extraProps
     };
+    const raced = songs.find(s => s.id === song.id);
+    if (raced) { hideLoading(); return raced; }
     songs.push(song);
     
     const dbData = {
@@ -3931,7 +3934,7 @@ const canvasTouchLanes = new Map();
 canvas.addEventListener('touchstart', (e) => {
   if (gameState.mode !== 'playing') return;
   e.preventDefault();
-  for (const touch of e.changedTouches) {
+  for (const touch of Array.from(e.changedTouches)) {
     const lane = getLaneFromTouchX(touch.clientX);
     canvasTouchLanes.set(touch.identifier, lane);
     if (gameState.activeKeys[lane]) continue; // another finger already holds this lane
@@ -3943,7 +3946,7 @@ canvas.addEventListener('touchstart', (e) => {
 function endCanvasTouch(e) {
   if (gameState.mode !== 'playing') return;
   e.preventDefault();
-  for (const touch of e.changedTouches) {
+  for (const touch of Array.from(e.changedTouches)) {
     const lane = canvasTouchLanes.has(touch.identifier) ? canvasTouchLanes.get(touch.identifier) : getLaneFromTouchX(touch.clientX);
     canvasTouchLanes.delete(touch.identifier);
     if ([...canvasTouchLanes.values()].includes(lane)) continue; // another finger still holds this lane
@@ -4213,10 +4216,12 @@ document.getElementById('practiceLoopBtn').addEventListener('click', () => {
 });
 document.getElementById('practiceSetStart').addEventListener('click', () => {
   practiceLoopStart = getCurrentTime();
+  if (practiceLoopActive && practiceLoopEnd <= practiceLoopStart) { practiceLoopActive = false; document.getElementById('practiceLoopBtn').classList.remove('active-btn'); }
   document.getElementById('practiceLoopDisplay').textContent = `${formatTime(practiceLoopStart)} - ${practiceLoopEnd > 0 ? formatTime(practiceLoopEnd) : '--:--'}`;
 });
 document.getElementById('practiceSetEnd').addEventListener('click', () => {
   practiceLoopEnd = getCurrentTime();
+  if (practiceLoopActive && practiceLoopEnd <= practiceLoopStart) { practiceLoopActive = false; document.getElementById('practiceLoopBtn').classList.remove('active-btn'); }
   document.getElementById('practiceLoopDisplay').textContent = `${formatTime(practiceLoopStart)} - ${formatTime(practiceLoopEnd)}`;
 });
 document.getElementById('practiceExit').addEventListener('click', () => {
@@ -4774,7 +4779,7 @@ async function previewPlay(song) {
   const switchingSong = previewSong !== song;
   if (previewPlaying) previewStop();
   if (switchingSong) previewPausedAt = 0;
-  const gen = previewGeneration;
+  const gen = ++previewGeneration;
   initAudio();
   if (audioCtx.state === 'suspended') audioCtx.resume();
   if (!previewGainNode) {
@@ -5489,7 +5494,11 @@ async function encryptSaveData(plaintext, password) {
   combined.set(salt, 0);
   combined.set(iv, salt.length);
   combined.set(new Uint8Array(encrypted), salt.length + iv.length);
-  return btoa(String.fromCharCode(...combined));
+  let binary = '';
+  for (let i = 0; i < combined.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, combined.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }
 
 async function decryptSaveData(encoded, password) {
