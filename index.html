@@ -174,10 +174,10 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 #song-select.ui-hidden .song-list,
 #song-select.ui-hidden .regen-notice,
 #song-select.ui-hidden .key-hints,
-#song-select.ui-hidden .song-organizer { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+#song-select.ui-hidden .song-organizer { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; }
 #main-menu.ui-hidden .menu-logo,
 #main-menu.ui-hidden .menu-subtitle,
-#main-menu.ui-hidden .menu-buttons { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+#main-menu.ui-hidden .menu-buttons { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; }
 .settings-dropdown { position: absolute; top: 55px; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1rem; min-width: 280px; max-width: 320px; display: none; max-height: 80vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
 .settings-dropdown.active { display: block; animation: slideDown 0.25s ease-out; }
 @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
@@ -3359,12 +3359,14 @@ async function startGame(song, difficulty) {
 }
 
 const songs = [];
+let loadingCount = 0;
 function showLoading(text = 'Loading...') {
+  loadingCount++;
   document.getElementById('loadingOverlay').classList.add('active');
   document.getElementById('loadingText').textContent = text;
   document.getElementById('loadingBar').style.width = '0%';
 }
-function hideLoading() { document.getElementById('loadingOverlay').classList.remove('active'); }
+function hideLoading() { loadingCount = Math.max(0, loadingCount - 1); if (loadingCount === 0) document.getElementById('loadingOverlay').classList.remove('active'); }
 function setLoadingProgress(pct, text) {
   document.getElementById('loadingBar').style.width = pct + '%';
   if (text) document.getElementById('loadingText').textContent = text;
@@ -3554,12 +3556,14 @@ function updateSongListBPM() {
 }
 
 async function deleteSong(idx) {
-  addStat('song_deleted', 1); checkProgressiveAchievements('song_deleted', getStat('song_deleted'));
   const song = songs[idx];
+  if (!song || song._deleting) return;
+  song._deleting = true;
+  addStat('song_deleted', 1); checkProgressiveAchievements('song_deleted', getStat('song_deleted'));
   if (dbReady && songDB) {
     const tx = songDB.transaction('songs', 'readwrite');
     tx.objectStore('songs').delete(song.id);
-    await new Promise(resolve => { tx.oncomplete = resolve; });
+    await Promise.race([new Promise(resolve => { tx.oncomplete = resolve; tx.onerror = resolve; tx.onabort = resolve; }), new Promise(r => setTimeout(r, 2000))]);
   }
   songs.splice(idx, 1);
   if (previewSong === song) previewStop();
