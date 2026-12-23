@@ -1180,6 +1180,7 @@ function findFirstStrongBeat(beats, bpm) {
 let currentLaneCount = 4;
 
 function generateChart(beats, difficulty, duration) {
+  beats = (Array.isArray(beats) ? beats : []).map(Number).filter(b => isFinite(b) && b >= 0);
   const notes = [];
   const laneCount = currentLaneCount || 4;
   const bpm = estimateBPM(beats);
@@ -1192,7 +1193,7 @@ function generateChart(beats, difficulty, duration) {
     insane: { skipChance: 0.02, holdChance: 0.12, doubleChance: 0.18, subChance: 0.45, minLaneGap: 0.12 }
   };
   
-  const s = settings[difficulty];
+  const s = settings[difficulty] || settings.normal;
   const introSkip = 0.5;
   const outroSkip = 2;
   
@@ -1814,9 +1815,19 @@ function renderAchievements() {
 
 let achievementPopupQueue = [];
 let achievementPopupShowing = false;
+const ACHIEVEMENT_QUEUE_MAX = 6;
 
 function queueAchievementPopup(name, icon) {
   achievementPopupQueue.push({ name, icon });
+  // Coalesce the backlog so a first song can't flood the HUD for minutes
+  if (achievementPopupQueue.length > ACHIEVEMENT_QUEUE_MAX) {
+    let extra = 0;
+    while (achievementPopupQueue.length > ACHIEVEMENT_QUEUE_MAX) {
+      achievementPopupQueue.pop();
+      extra++;
+    }
+    achievementPopupQueue[ACHIEVEMENT_QUEUE_MAX - 1] = { name: `+${extra} more achievements`, icon: '🏆' };
+  }
   if (!achievementPopupShowing) processAchievementQueue();
 }
 
@@ -3208,14 +3219,16 @@ function startCountdown() {
 }
 
 function calculateMaxPossible(chart) {
-  const sorted = [...chart].sort((a, b) => a.time - b.time);
+  if (!Array.isArray(chart)) return 0;
+  const sorted = [...chart].filter(n => n && typeof n.time === 'number' && isFinite(n.time)).sort((a, b) => a.time - b.time);
   let total = 0;
   const modMult = activeModifiers.length > 0 ? 1 + activeModifiers.length * 0.1 : 1;
   for (const note of sorted) {
     if (note.type === 'tap') {
       total += Math.floor(350 * modMult);
     } else if (note.type === 'hold') {
-      const ticks = Math.max(0, Math.floor((note.endTime - note.time) / 0.1));
+      const span = (typeof note.endTime === 'number' && isFinite(note.endTime)) ? note.endTime - note.time : 0;
+      const ticks = Math.max(0, Math.floor(span / 0.1));
       total += 100 + ticks * 5 + 200;
     }
   }
