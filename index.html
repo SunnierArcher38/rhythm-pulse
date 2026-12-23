@@ -1201,17 +1201,17 @@ function generateChart(beats, difficulty, duration) {
   const holdRanges = [];
   
   function isLaneFree(time, lane) {
-    return (time - laneLastTime[lane]) >= s.minLaneGap;
+    return (time - laneLastTime[lane]) >= s.minLaneGap && !isTimeInsideHold(time, lane);
   }
   
   function occupyLane(time, lane) {
     laneLastTime[lane] = time;
   }
   
-  function isTimeInsideHold(time) {
+  function isTimeInsideHold(time, lane) {
     const buffer = 0.12;
     for (const range of holdRanges) {
-      if (time >= range.start - buffer && time <= range.end + buffer) return true;
+      if (range.lane === lane && time >= range.start - buffer && time <= range.end + buffer) return true;
     }
     return false;
   }
@@ -1279,7 +1279,6 @@ function generateChart(beats, difficulty, duration) {
       const beatPosition = b;
       
       if (Math.random() < s.skipChance) continue;
-      if (isTimeInsideHold(beatTime)) continue;
       
       let lane = pickLane(beatTime, beatPosition, m);
       if (lane === -1) continue;
@@ -1294,7 +1293,7 @@ function generateChart(beats, difficulty, duration) {
       if (noteType === 'hold') {
         const holdLength = beatInterval * (0.8 + Math.random() * 0.5);
         notes.push({ time: beatTime, lane, type: 'hold', endTime: beatTime + holdLength });
-        holdRanges.push({ start: beatTime, end: beatTime + holdLength });
+        holdRanges.push({ start: beatTime, end: beatTime + holdLength, lane });
         occupyLane(beatTime, lane);
       } else {
         notes.push({ time: beatTime, lane, type: 'tap' });
@@ -1308,7 +1307,7 @@ function generateChart(beats, difficulty, duration) {
       const quarterBeat = beatTime + (nextBeat - beatTime) / 4;
       const threeQuarterBeat = beatTime + 3 * (nextBeat - beatTime) / 4;
       
-      if (Math.random() < s.subChance && !isTimeInsideHold(halfBeat)) {
+      if (Math.random() < s.subChance) {
         const subLane = pickLane(halfBeat, -1, m);
         if (subLane !== -1) {
           notes.push({ time: halfBeat, lane: subLane, type: 'tap' });
@@ -1317,7 +1316,7 @@ function generateChart(beats, difficulty, duration) {
         }
       }
       
-      if (difficulty === 'hard' && Math.random() < 0.08 && !isTimeInsideHold(quarterBeat)) {
+      if (difficulty === 'hard' && Math.random() < 0.08) {
         const qLane = pickLane(quarterBeat, -1, m);
         if (qLane !== -1) {
           notes.push({ time: quarterBeat, lane: qLane, type: 'tap' });
@@ -1326,23 +1325,19 @@ function generateChart(beats, difficulty, duration) {
       }
       
       if (difficulty === 'insane' && Math.random() < 0.12) {
-        if (!isTimeInsideHold(quarterBeat)) {
-          const qLane = pickLane(quarterBeat, -1, m);
-          if (qLane !== -1) {
-            notes.push({ time: quarterBeat, lane: qLane, type: 'tap' });
-            occupyLane(quarterBeat, qLane);
-          }
+        const qLane = pickLane(quarterBeat, -1, m);
+        if (qLane !== -1) {
+          notes.push({ time: quarterBeat, lane: qLane, type: 'tap' });
+          occupyLane(quarterBeat, qLane);
         }
-        if (!isTimeInsideHold(threeQuarterBeat)) {
-          const tqLane = pickLane(threeQuarterBeat, -1, m);
-          if (tqLane !== -1) {
-            notes.push({ time: threeQuarterBeat, lane: tqLane, type: 'tap' });
-            occupyLane(threeQuarterBeat, tqLane);
-          }
+        const tqLane = pickLane(threeQuarterBeat, -1, m);
+        if (tqLane !== -1) {
+          notes.push({ time: threeQuarterBeat, lane: tqLane, type: 'tap' });
+          occupyLane(threeQuarterBeat, tqLane);
         }
       }
       
-      if ((beatPosition === 0 || beatPosition === 2) && Math.random() < s.doubleChance && !isTimeInsideHold(beatTime)) {
+      if ((beatPosition === 0 || beatPosition === 2) && Math.random() < s.doubleChance) {
         const doubleLane = pickLane(beatTime, -1, m);
         if (doubleLane !== -1) {
           notes.push({ time: beatTime, lane: doubleLane, type: 'tap' });
@@ -1778,7 +1773,7 @@ function playAchievementSound() {
     gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
     osc1.connect(gain);
     osc2.connect(gain);
-    gain.connect(audioCtx.destination);
+    gain.connect(gainNode || audioCtx.destination);
     osc1.start(now);
     osc2.start(now + 0.05);
     osc1.stop(now + 0.4);
@@ -2017,13 +2012,19 @@ function updateFPS() {
 function drawFPS() { if (!showFPS) return; ctx.font = 'bold 14px monospace'; ctx.fillStyle = fps >= 55 ? '#4dff88' : fps >= 30 ? '#ff9d4d' : '#ff4d4d'; ctx.textAlign = 'left'; ctx.fillText(`${fps} FPS`, 10, canvas.height - 10); }
 
 function getLaneX(lane) { const totalWidth = gameState.noteSize * currentLaneCount + (currentLaneCount - 1) * 4; const startX = Math.floor((canvas.width - totalWidth) / 2); return startX + lane * (gameState.noteSize + 4); }
-function getHitY() { return scrollDirection === 'upscroll' ? canvas.height * 0.15 : canvas.height * 0.85; }
+let touchLanesVisible = false;
+function getHitY() {
+  if (scrollDirection === 'upscroll') return canvas.height * 0.15;
+  const y = canvas.height * 0.85;
+  // Keep the judgment line above the on-screen touch lanes on phones
+  return touchLanesVisible ? Math.min(y, canvas.height - 234) : y;
+}
 function timeToY(time) { const currentTime = getCurrentTime() + gameState.audioOffset / 1000; const timeDiff = time - currentTime; const pixelsPerSecond = gameState.scrollSpeed * 60; return scrollDirection === 'upscroll' ? getHitY() + timeDiff * pixelsPerSecond : getHitY() - timeDiff * pixelsPerSecond; }
 
 function drawNoteShape(x, y, size, color, style, isHolding) {
   const half = size / 2;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = isHolding ? 25 : 12;
+  // No per-note shadowBlur: it forces an offscreen blur pass per note (the biggest frame cost).
+  ctx.shadowBlur = 0;
   switch(style) {
     case 'blocks':
       ctx.fillStyle = isHolding ? '#ffffff' : color;
@@ -2215,7 +2216,7 @@ function drawNotes() {
       }
       ctx.globalAlpha = isBroken ? alpha * 0.5 : alpha;
       const bodyColor = isBroken ? '#ff4d4d' : laneColors[note.lane];
-      ctx.shadowColor = bodyColor; ctx.shadowBlur = isHolding ? 15 : 5;
+      ctx.shadowBlur = 0;
       const bodyGradient = ctx.createLinearGradient(x, bodyTop, x, bodyBottom);
       bodyGradient.addColorStop(0, bodyColor); bodyGradient.addColorStop(1, bodyColor + '40');
       ctx.fillStyle = bodyGradient; ctx.fillRect(x + 4, bodyTop, size - 8, holdHeight);
@@ -2252,7 +2253,7 @@ function drawNotes() {
           ctx.fillRect(x + 8, tickY - 1, size - 16, 2);
         }
       }
-      ctx.shadowColor = bodyColor; ctx.shadowBlur = isHolding ? 20 : 10;
+      ctx.shadowBlur = 0;
       ctx.fillStyle = isHolding ? '#ffffff' : bodyColor;
       ctx.beginPath(); ctx.roundRect(x, headY - size/2, size, size, 8); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillStyle = isHolding ? bodyColor : 'rgba(255, 255, 255, 0.35)';
@@ -3239,6 +3240,7 @@ function calculateMaxPossible(chart) {
 }
 
 async function startGame(song, difficulty) {
+  if (gameState.mode === 'countdown') return; // a start is already in progress
   previewStop();
   currentLaneCount = parseInt(document.getElementById('laneCount').value) || 4; invalidateLaneCache();
   clampNoteSizeToScreen();
@@ -3895,23 +3897,29 @@ canvas.addEventListener('touchmove', (e) => {
 function updateTouchLanes() {
   const container = document.getElementById('touch-lanes');
   const isMobile = window.innerWidth <= 768;
-  container.style.display = (isMobile && (gameState.mode === 'playing' || gameState.mode === 'countdown')) ? 'flex' : 'none';
-  if (!isMobile || (gameState.mode !== 'playing' && gameState.mode !== 'countdown')) { container.innerHTML = ''; return; }
+  touchLanesVisible = isMobile && (gameState.mode === 'playing' || gameState.mode === 'countdown');
+  container.style.display = touchLanesVisible ? 'flex' : 'none';
+  if (!touchLanesVisible) { container.innerHTML = ''; return; }
   const keys = getLaneKeys();
   container.innerHTML = '';
   for (let i = 0; i < currentLaneCount; i++) {
     const div = document.createElement('div');
     div.className = 'touch-lane';
     div.dataset.lane = i;
+    // Match the canvas lane geometry so the buttons sit under the notes
+    div.style.flex = '0 0 ' + gameState.noteSize + 'px';
+    div.style.maxWidth = 'none';
     const label = document.createElement('span');
     label.className = 'key-label';
-    label.textContent = keys[i] || '';
+    label.textContent = keys[i] === ' ' ? 'SPACE' : (keys[i] || '');
     div.appendChild(label);
+    let touchCount = 0;
     const startTouch = (e) => {
       e.preventDefault();
       if (gameState.mode !== 'playing') return;
+      touchCount++;
       const lane = parseInt(div.dataset.lane);
-      if (!gameState.activeKeys[lane]) {
+      if (touchCount === 1 && !gameState.activeKeys[lane]) {
         handleKeyPress(lane);
         gameState.activeKeys[lane] = true;
         div.classList.add('active');
@@ -3919,6 +3927,8 @@ function updateTouchLanes() {
     };
     const endTouch = (e) => {
       e.preventDefault();
+      touchCount = Math.max(0, touchCount - 1);
+      if (touchCount > 0) return; // another finger is still on this lane
       const lane = parseInt(div.dataset.lane);
       handleKeyRelease(lane);
       div.classList.remove('active');
@@ -5430,12 +5440,25 @@ async function cloudSave() {
     };
     const json = JSON.stringify(data);
     const encrypted = await encryptSaveData(json, password);
-    const { error: delError } = await supabaseClient
-      .from('scores')
-      .delete()
-      .eq('player_name', playerName)
-      .eq('song_name', '__CLOUD_SAVE__');
-    if (delError) console.warn('[Cloud] Delete previous saves:', delError.message);
+    // Verify the password against the existing save before overwriting it
+    try {
+      const { data: prev } = await supabaseClient
+        .from('scores')
+        .select('judgments')
+        .eq('player_name', playerName)
+        .eq('song_name', '__CLOUD_SAVE__')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (prev && prev.length && prev[0].judgments) {
+        try { await decryptSaveData(prev[0].judgments, password); }
+        catch (e) {
+          statusEl.textContent = '❌ Password does not match your existing cloud save';
+          statusEl.style.color = '#ff4d4d';
+          return { error: 'wrong password' };
+        }
+      }
+    } catch (e) {}
+    const saveTime = new Date().toISOString();
     const { error } = await supabaseClient
       .from('scores')
       .insert({
@@ -5452,9 +5475,17 @@ async function cloudSave() {
         lane_count: 0,
         scroll_speed: 0,
         health_mode: 'normal',
-        created_at: new Date().toISOString()
+        created_at: saveTime
       });
     if (error) throw error;
+    // Only remove older saves after the new one is safely stored
+    const { error: delError } = await supabaseClient
+      .from('scores')
+      .delete()
+      .eq('player_name', playerName)
+      .eq('song_name', '__CLOUD_SAVE__')
+      .lt('created_at', saveTime);
+    if (delError) console.warn('[Cloud] Delete previous saves:', delError.message);
     statusEl.textContent = '✅ Cloud save complete!';
     statusEl.style.color = '#4ade80';
     setTimeout(() => { statusEl.textContent = ''; }, 3000);
@@ -5543,23 +5574,29 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
   }
   if (!supabaseClient) return;
   
-  cleanupInvalidScores();
-  
   const list = document.getElementById('leaderboardList');
   list.innerHTML = '<div class="lb-loading">Loading scores...</div>';
   
   if (scope === 'overall') {
-    supabaseClient
-      .from('scores')
-      .select('*')
-      .neq('song_name', '__CLOUD_SAVE__')
-      .neq('song_name', '__ACHIEVEMENTS__')
-      .then(({ data, error }) => {
-        if (error) {
-          list.innerHTML = `<div class="lb-error">Failed to load: ${error.message}</div>`;
-          return;
+    (async () => {
+      try {
+        // Paginate so totals aren't computed from an arbitrary API-capped subset
+        const pageSize = 1000;
+        let data = [];
+        for (let from = 0; ; from += pageSize) {
+          const { data: page, error } = await supabaseClient
+            .from('scores')
+            .select('player_name,song_name,difficulty,score')
+            .neq('song_name', '__CLOUD_SAVE__')
+            .neq('song_name', '__ACHIEVEMENTS__')
+            .order('id', { ascending: true })
+            .range(from, from + pageSize - 1);
+          if (error) throw error;
+          if (!page || page.length === 0) break;
+          data = data.concat(page);
+          if (page.length < pageSize) break;
         }
-        if (!data || data.length === 0) {
+        if (data.length === 0) {
           list.innerHTML = '<div class="lb-empty">No scores yet. Be the first!</div>';
           return;
         }
@@ -5614,9 +5651,10 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
           </div>`;
         });
         list.innerHTML = html;
-      }).catch(err => {
+      } catch (err) {
         list.innerHTML = `<div class="lb-error">Error: ${err.message}</div>`;
-      });
+      }
+    })();
   } else if (scope === 'per-song') {
     let query = supabaseClient
       .from('scores')
@@ -5836,6 +5874,7 @@ function downloadLeaderboardSong(btn) {
   };
   
   (async () => {
+    if (btn.dataset.url && await doDownload(btn.dataset.url)) return;
     if (supabaseClient || initSupabase()) {
       try {
         const keys = storageKey ? [storageKey, encodeURIComponent(songName)] : [encodeURIComponent(songName)];
