@@ -3755,7 +3755,7 @@ async function exportSongCode(idx, btn) {
       if (dbSong) rawData = dbSong.rawData;
     }
     if (!rawData) { alert('Song data not found!'); btn.textContent = originalText; btn.disabled = false; return; }
-    const meta = { type: 'rpsong', v: 1, name: song.name, bpm: song.bpm, duration: song.duration, beats: song.beats, charts: song.charts };
+    const meta = { type: 'rpsong', v: 1, name: song.name, bpm: song.bpm, duration: song.duration, beats: song.beats, charts: song.charts, isFavorite: song.isFavorite };
     const audioData = { audio: new Uint8Array(rawData), meta };
     const compressed = await compressWithSongs(meta, [audioData]);
     const blob = new Blob([compressed], { type: 'application/octet-stream' });
@@ -3779,7 +3779,8 @@ async function importSongFile(file) {
   try {
     const buffer = await file.arrayBuffer();
     const { metadata, songs: songFiles } = await decompressWithSongs(buffer);
-    if (metadata.type !== 'rpsong') { alert('Not a valid song file!'); return; }
+    if (!metadata || metadata.type !== 'rpsong') { alert('Not a valid song file!'); return; }
+    if ((metadata.v || 1) > 1) { alert('This song file was made by a newer version of the game.'); return; }
     const sf = songFiles[0];
     const audioBuffer = sf.audio.buffer;
     const audioFile = new File([audioBuffer], (metadata.name || 'song') + '.mp3', { type: 'audio/mpeg' });
@@ -4597,7 +4598,8 @@ document.getElementById('loadAllSongsInput').addEventListener('change', async (e
   try {
     const buffer = await file.arrayBuffer();
     const { metadata, songs: songFiles } = await decompressWithSongs(buffer);
-    if (metadata.type !== 'rpsongs') { alert('Not a valid song library file!'); e.target.value = ''; return; }
+    if (!metadata || metadata.type !== 'rpsongs') { alert('Not a valid song library file!'); e.target.value = ''; return; }
+    if ((metadata.v || 1) > 1) { alert('This song library was made by a newer version of the game.'); e.target.value = ''; return; }
     let loaded = 0;
     for (let i = 0; i < songFiles.length; i++) {
       const sf = songFiles[i];
@@ -4639,7 +4641,8 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
   try {
     const buffer = await file.arrayBuffer();
     const { metadata, songs: songFiles } = await decompressWithSongs(buffer);
-    if (metadata.type !== 'rpbackup') { alert('Not a valid backup file!'); e.target.value = ''; return; }
+    if (!metadata || metadata.type !== 'rpbackup') { alert('Not a valid backup file!'); e.target.value = ''; return; }
+    if ((metadata.v || 1) > 1) { alert('This backup was made by a newer version of the game.'); e.target.value = ''; return; }
     if (metadata.achievements) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(metadata.achievements));
     if (metadata.achievementStats) localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(metadata.achievementStats));
     if (metadata.highScores) localStorage.setItem('rhythmPulseScores', JSON.stringify(metadata.highScores));
