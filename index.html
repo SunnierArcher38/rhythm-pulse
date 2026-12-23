@@ -2646,7 +2646,7 @@ function handleKeyPress(lane, forcedNote) {
     playHitSound(judgment);
     if (judgment === 'marvelous') {
       gameState.marvelousStreak = (gameState.marvelousStreak || 0) + 1;
-      checkProgressiveAchievements('marvelous_streak', gameState.marvelousStreak);
+      if (!autoplayEnabled && !gameState.usedPractice) checkProgressiveAchievements('marvelous_streak', gameState.marvelousStreak);
     } else {
       gameState.marvelousStreak = 0;
     }
@@ -2746,7 +2746,7 @@ function updateHoldingNotes() {
             if (healthMode !== 'nofail') gameState.combo = 0;
             if (healthMode === 'sudden') gameState.health = 0;
             else if (healthMode === 'drain') gameState.health = Math.max(0, gameState.health - 12);
-            else gameState.health = Math.max(0, gameState.health - 8);
+            else if (healthMode === 'normal') gameState.health = Math.max(0, gameState.health - 8);
             gameState.judgments.miss++;
             playHitSound('miss');
             gameState.hitEffects.push({ lane: note.lane, label: 'BREAK', color: '#ff4d4d', startTime: now, duration: 400, particles: [] });
@@ -2945,7 +2945,7 @@ function updateComboMilestones() {
     gameState.bgPulse = 1;
     comboPopScale = Math.max(comboPopScale, 1.5);
   }
-  checkProgressiveAchievements('combo', gameState.combo);
+  if (!autoplayEnabled && !gameState.usedPractice) checkProgressiveAchievements('combo', gameState.combo);
   
   const elapsed = performance.now() - lastComboZoomTime;
   if (comboZoomTarget > 0 && elapsed > 80) {
