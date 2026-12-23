@@ -5376,6 +5376,7 @@ function showToast(msg, type) {
 function submitToLeaderboard(data) {
   if (autoplayEnabled) return;
   if (practiceMode) return;
+  if (getPlayerName() === 'Anonymous') return;
   if (!autoSubmitScores) return;
   if (!supabaseClient) {
     if (!initSupabase()) return;
@@ -6432,13 +6433,12 @@ const LEET_MAP = {
 };
 
 function normalizeText(text) {
-  let normalized = text.toLowerCase().trim();
-  normalized = normalized.replace(/[^a-z0-9]/g, '');
+  let normalized = String(text == null ? '' : text).toLowerCase().trim();
+  // Substitute leet symbols BEFORE stripping them, otherwise '@', '$', '!' can never match
   for (const [key, val] of Object.entries(LEET_MAP)) {
-    // Literal replacement - regex would treat keys like '()' as patterns matching the empty string
     normalized = normalized.split(key).join(val);
   }
-  return normalized;
+  return normalized.replace(/[^a-z0-9]/g, '');
 }
 
 function containsBlockedWords(name) {
@@ -6452,6 +6452,15 @@ function containsBlockedWords(name) {
     if (normalizedWord.length <= 4) return tokens.includes(normalizedWord);
     return normalized.includes(normalizedWord);
   });
+}
+
+function validatePlayerName(name) {
+  const trimmed = String(name == null ? '' : name).trim();
+  if (trimmed.length < 2) return 'Name must be at least 2 characters.';
+  if (trimmed.length > 20) return 'Name must be 20 characters or less.';
+  if (trimmed.toLowerCase() === 'anonymous') return 'That name is reserved.';
+  if (containsBlockedWords(trimmed)) return 'Please choose a respectful name.';
+  return null;
 }
 
 const welcomeModal = document.getElementById('welcomeModal');
@@ -6469,28 +6478,28 @@ function hideWelcomeModal() {
 }
 
 welcomeStartBtn.addEventListener('click', async () => {
+  if (welcomeStartBtn.disabled) return;
+  const nameErr = validatePlayerName(welcomeNameInput.value);
+  if (nameErr) {
+    welcomeError.textContent = nameErr;
+    return;
+  }
   const name = welcomeNameInput.value.trim();
-  if (name.length < 2) {
-    welcomeError.textContent = 'Name must be at least 2 characters.';
-    return;
-  }
-  if (name.length > 20) {
-    welcomeError.textContent = 'Name must be 20 characters or less.';
-    return;
-  }
-  if (containsBlockedWords(name)) {
-    welcomeError.textContent = 'Please choose a respectful name.';
-    return;
-  }
+  welcomeStartBtn.disabled = true;
+  welcomeError.textContent = 'Checking…';
   try {
     if (supabaseClient || initSupabase()) {
-      const { data } = await supabaseClient.from('scores').select('player_name').eq('player_name', name).neq('song_name', '__CLOUD_SAVE__').limit(1);
+      const timeout = new Promise(resolve => setTimeout(() => resolve({ data: null }), 3000));
+      const { data } = await Promise.race([supabaseClient.from('scores').select('player_name').eq('player_name', name).neq('song_name', '__CLOUD_SAVE__').limit(1), timeout]);
       if (data && data.length > 0) {
+        welcomeStartBtn.disabled = false;
         welcomeError.textContent = 'This name is already taken on the leaderboard. Choose another.';
         return;
       }
     }
   } catch (e) { /* offline or backend error: allow the name */ }
+  welcomeStartBtn.disabled = false;
+  welcomeError.textContent = '';
   setPlayerName(name);
   hideWelcomeModal();
   document.getElementById('main-menu').classList.remove('hidden');
@@ -6514,7 +6523,14 @@ if (!localStorage.getItem('rhythmPulsePlayerName')) {
 const playerNameInput = document.getElementById('playerNameInput');
 playerNameInput.value = getPlayerName() === 'Anonymous' ? '' : getPlayerName();
 playerNameInput.addEventListener('change', () => {
+  const err = validatePlayerName(playerNameInput.value);
+  if (err) {
+    showToast(err, 'error');
+    playerNameInput.value = getPlayerName() === 'Anonymous' ? '' : getPlayerName();
+    return;
+  }
   setPlayerName(playerNameInput.value);
+  showToast('Name saved');
 });
 
 const autoSubmitToggle = document.getElementById('autoSubmitToggle');
