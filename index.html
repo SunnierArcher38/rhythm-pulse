@@ -5558,20 +5558,21 @@ async function decryptSaveData(encoded, password) {
   return new TextDecoder().decode(decrypted);
 }
 
-let authReady = null;
+let authUser = null, authPromise = null;
 async function ensureAuth() {
+  if (authUser) return authUser;
   if (!supabaseClient && !initSupabase()) return null;
   if (!supabaseClient) return null;
-  if (!authReady) {
-    authReady = (async () => {
+  if (!authPromise) {
+    authPromise = (async () => {
       const { data: sess } = await supabaseClient.auth.getSession();
       if (sess && sess.session && sess.session.user) return sess.session.user;
       const { data, error } = await supabaseClient.auth.signInAnonymously();
       if (error) { console.warn('[Auth] Anonymous sign-in failed:', error.message); return null; }
       return data.user;
-    })().catch(() => null);
+    })().catch(() => null).then(u => { authPromise = null; if (u) authUser = u; return u; });
   }
-  return authReady;
+  return authPromise;
 }
 
 async function cloudSave() {
