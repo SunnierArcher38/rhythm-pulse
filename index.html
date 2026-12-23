@@ -2037,7 +2037,7 @@ function updateFPS() {
   if (frameTimes.length > 60) frameTimeSum -= frameTimes.shift();
   fps = Math.round(1000 / (frameTimeSum / frameTimes.length));
 }
-function drawFPS() { if (!showFPS) return; ctx.font = 'bold 14px monospace'; ctx.fillStyle = fps >= 55 ? '#4dff88' : fps >= 30 ? '#ff9d4d' : '#ff4d4d'; ctx.textAlign = 'left'; ctx.fillText(`${fps} FPS`, 10, canvas.height - 10); }
+function drawFPS() { if (!showFPS) return; ctx.font = 'bold 14px monospace'; ctx.fillStyle = fps >= 55 ? '#4dff88' : fps >= 30 ? '#ff9d4d' : '#ff4d4d'; ctx.textAlign = 'left'; ctx.fillText(`${fps} FPS`, 10, canvas.height - 48); }
 
 function getLaneX(lane) { const totalWidth = gameState.noteSize * currentLaneCount + (currentLaneCount - 1) * 4; const startX = Math.floor((canvas.width - totalWidth) / 2); return startX + lane * (gameState.noteSize + 4); }
 function getHitY() {
@@ -2238,8 +2238,8 @@ function drawNotes() {
       else { headY = timeToY(note.time); tailY = timeToY(note.endTime); }
       const bodyTop = Math.min(headY, tailY), bodyBottom = Math.max(headY, tailY);
       const holdHeight = bodyBottom - bodyTop;
-      if (holdHeight < 4) continue;
-      if (bodyBottom < -size || bodyTop > canvas.height + size) continue;
+      if (holdHeight < 4) { ctx.globalAlpha = 1; continue; }
+      if (bodyBottom < -size || bodyTop > canvas.height + size) { ctx.globalAlpha = 1; continue; }
       if (isCompleted || isBroken) {
         const headPastHit = scrollDirection === 'upscroll' ? getHitY() - headY : headY - getHitY();
         alpha = Math.max(0, 1 - headPastHit / (size * 2));
@@ -2363,10 +2363,7 @@ function drawCombo() {
   ctx.shadowBlur = comboPopScale > 0.3 ? 40 : 20;
   ctx.fillStyle = comboColor;
   ctx.fillText(gameState.combo, 0, 0); ctx.shadowBlur = 0;
-  if (mult > 1) {
-    ctx.font = 'bold 16px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.fillText('x' + mult.toFixed(1), 45, -10);
-  }
+
   ctx.font = 'bold 16px Arial'; ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillText('COMBO', 0, 36);
   ctx.restore(); gameState.comboFire *= 0.95;
   
@@ -2433,6 +2430,7 @@ function drawScore() {
   const total = gameState.judgments.marvelous + gameState.judgments.perfect + gameState.judgments.great + gameState.judgments.good + gameState.judgments.miss;
   if (total > 0) {
     const acc = ((gameState.judgments.marvelous * 100 + gameState.judgments.perfect * 80 + gameState.judgments.great * 60 + gameState.judgments.good * 40) / total).toFixed(2);
+    ctx.textAlign = 'right';
     ctx.font = 'bold 20px Arial'; ctx.fillStyle = '#4dff88';
     ctx.fillText(acc + '%', canvas.width - 30, 95);
     ctx.font = '12px Arial'; ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
