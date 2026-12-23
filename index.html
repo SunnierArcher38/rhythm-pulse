@@ -1474,7 +1474,7 @@ let hitSoundEnabled = false;
 let soundCtx = null;
 let practiceMode = false, practiceSpeed = 1.0, practiceLoopStart = 0, practiceLoopEnd = 0, practiceLoopActive = false;
 let previewSource = null, previewPlaying = false, previewSong = null, previewStartTime = 0, previewPausedAt = 0, previewGainNode = null, previewLoop = false, previewShuffle = false, previewSpeed = 1, previewMuted = false, previousVolume = 80;
-let previewVirtualTime = 0, lastPreviewFrameTime = 0;
+let previewVirtualTime = 0, lastPreviewFrameTime = 0, previewRafId = 0;
 let autoplayEnabled = false, metronomeEnabled = false, laneHideEnabled = false, keyPressFXEnabled = true, beatZoomEnabled = true, nightcoreEnabled = false, diagnosticEnabled = false;
 let beatZoomValue = 0, beatZoomTarget = 0, lastBeatZoomTime = 0;
 let comboZoomValue = 0, comboZoomTarget = 0, lastComboZoomTime = 0, lastComboMilestone = 0;
@@ -4702,6 +4702,7 @@ async function previewPlay(song) {
   document.getElementById('miniPlayer').classList.add('active');
   updateMediaSession();
   updateSongList();
+  cancelAnimationFrame(previewRafId);
   updatePreviewProgress();
 }
 
@@ -4818,6 +4819,7 @@ function drawMenuVisualizer() {
 
 function previewPause() {
   if (!previewPlaying) return;
+  cancelAnimationFrame(previewRafId);
   previewPausedAt = previewVirtualTime;
   lastPreviewFrameTime = performance.now();
   if (previewSource) { try { previewSource.stop(); } catch(e) {} }
@@ -4827,7 +4829,10 @@ function previewPause() {
 }
 
 function previewStop() {
+  cancelAnimationFrame(previewRafId);
   if (previewSource) { try { previewSource.stop(); } catch(e) {} }
+  if (previewSong && previewSong.audioBuffer) previewSong.audioBuffer = null;
+  previewSource = null;
   previewPlaying = false;
   previewPausedAt = 0;
   previewVirtualTime = 0;
@@ -5183,6 +5188,8 @@ initIndexedDB().then(() => {
         saveSongToDB(dbData);
       } catch (err) {
         console.error('Auto-regen failed for', song.name, err);
+      } finally {
+        releaseSong(song);
       }
     }
     if (toRegen.length > 0) updateSongList();
