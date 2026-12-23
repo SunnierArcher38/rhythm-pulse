@@ -5833,8 +5833,9 @@ function fetchLeaderboard(scope = 'overall', song = 'all', difficulty = 'all', l
       }
       const playerName = getPlayerName().toLowerCase();
       let html = '';
-      data.filter(f => f.name).sort((a, b) => a.name.localeCompare(b.name)).forEach((f, i) => {
-        const rawName = decodeURIComponent(f.name);
+      data.filter(f => f.name && f.id !== null).sort((a, b) => a.name.localeCompare(b.name)).forEach((f, i) => {
+        let rawName;
+        try { rawName = decodeURIComponent(f.name); } catch (e) { rawName = f.name; }
         const audioExt = /\.(mp3|wav|ogg|flac|m4a|wma|aac)$/i;
         const hasExt = audioExt.test(rawName);
         const name = hasExt ? rawName.replace(audioExt, '') : rawName;
