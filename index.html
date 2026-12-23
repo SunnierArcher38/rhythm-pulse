@@ -3203,7 +3203,10 @@ function startCountdown() {
       lastShown = 0;
       countdownEl.querySelector('.count-text').textContent = 'GO!';
       countdownEl.querySelector('.count-text').style.animation = 'countPop 0.5s ease-out';
-      setTimeout(() => { countdownEl.classList.remove('active'); gameState.mode = 'playing'; updateTouchLanes(); gameState.songStartTime = getCurrentTime(); playAudio(0); }, 400);
+      setTimeout(() => {
+        if (gameState.mode !== 'countdown') return; // cancelled by quit/restart/another start
+        countdownEl.classList.remove('active'); gameState.mode = 'playing'; updateTouchLanes(); gameState.songStartTime = getCurrentTime(); playAudio(0);
+      }, 400);
       return;
     }
     if (value > 0 && value !== lastShown) {
@@ -3834,12 +3837,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('keyup', (e) => {
-  if (gameState.mode === 'playing') {
-    const laneKeys = getLaneKeys();
-    for (let i = 0; i < currentLaneCount; i++) {
-      const key = laneKeys[i];
-      if (e.key.toLowerCase() === key || e.key === key.toUpperCase()) { e.preventDefault(); handleKeyRelease(i); break; }
-    }
+  // Always track releases so keys let go during pause don't stay latched
+  const laneKeys = getLaneKeys();
+  for (let i = 0; i < currentLaneCount; i++) {
+    const key = laneKeys[i];
+    if (e.key.toLowerCase() === key || e.key === key.toUpperCase()) { if (gameState.mode === 'playing') e.preventDefault(); handleKeyRelease(i); break; }
   }
 });
 
