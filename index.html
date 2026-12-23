@@ -3045,7 +3045,11 @@ function showResults() {
   document.getElementById('resultMiss').textContent = gameState.judgments.miss;
   document.getElementById('resultMaxCombo').textContent = gameState.maxCombo;
   document.getElementById('highScoreIndicator').style.display = isNewHigh ? 'block' : 'none';
-  if (autoplayEnabled) return;
+  if (practiceMode) {
+    addStat('practice_mode', 1); checkProgressiveAchievements('practice_mode', getStat('practice_mode'));
+    addStat('practice_clear', 1); checkProgressiveAchievements('practice_clear', getStat('practice_clear'));
+  }
+  if (autoplayEnabled || gameState.usedPractice) return;
   
   const songsPlayed = parseInt(localStorage.getItem('rhythmPulseSongsPlayed') || '0') + 1;
   localStorage.setItem('rhythmPulseSongsPlayed', songsPlayed.toString());
@@ -3133,7 +3137,6 @@ function showResults() {
   if (duration > 600) { addStat('marathon_10min', 1); checkProgressiveAchievements('marathon_10min', getStat('marathon_10min')); }
   if (duration > 900) { addStat('marathon_15min', 1); checkProgressiveAchievements('marathon_15min', getStat('marathon_15min')); }
   if (duration > 1200) { addStat('marathon_20min', 1); checkProgressiveAchievements('marathon_20min', getStat('marathon_20min')); }
-  if (practiceMode) { addStat('practice_mode', 1); checkProgressiveAchievements('practice_mode', getStat('practice_mode')); addStat('practice_clear', 1); checkProgressiveAchievements('practice_clear', getStat('practice_clear')); }
   if (metronomeEnabled) { addStat('metronome', 1); checkProgressiveAchievements('metronome', getStat('metronome')); addStat('metronome_clear', 1); checkProgressiveAchievements('metronome_clear', getStat('metronome_clear')); }
   
   addStat('total_misses', gameState.judgments.miss);
@@ -3373,7 +3376,7 @@ async function startGame(song, difficulty) {
     }
   }
   
-  gameState.score = 0; gameState.combo = 0; gameState.maxCombo = 0; gameState.health = 100; gameState.uiHidden = false; resultsRecorded = false; gameState.usedPractice = false;
+  gameState.score = 0; gameState.combo = 0; gameState.maxCombo = 0; gameState.health = 100; gameState.uiHidden = false; resultsRecorded = false; gameState.usedPractice = practiceMode; gameState.marvelousStreak = 0;
   gameState.maxPossibleScore = calculateMaxPossible(gameState.chart);
   gameState.judgments = { marvelous: 0, perfect: 0, great: 0, good: 0, miss: 0 };
   gameState.hitEffects = []; gameState.laneFlash = new Array(currentLaneCount).fill(0);
