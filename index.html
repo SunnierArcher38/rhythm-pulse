@@ -5665,25 +5665,42 @@ async function cloudLoad() {
   statusEl.style.color = 'rgba(255,255,255,0.5)';
   try {
     const user = await ensureAuth();
-    // Candidates: this device's own save first, then any save stored under this
-    // player name (cross-device), then legacy saves from the scores table.
+    // Gather every candidate save (own row, same-name rows, legacy rows) with its
+    // timestamp, then try the newest first so a fresh save on another device wins.
+    const escapedName = playerName.replace(/[%_\\]/g, '\\$&');
     const candidates = [];
+    const addCandidates = (rows, getText) => {
+      if (!rows) return;
+      for (const row of rows) {
+        const text = getText(row);
+        if (!text || typeof text !== 'string' || text.length > 2000000) continue;
+        if (candidates.some(c => c.text === text)) continue;
+        candidates.push({ text, updatedAt: row.updated_at || row.created_at || '' });
+      }
+    };
     if (user) {
-      const { data } = await supabaseClient.from('cloud_saves').select('payload,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false });
-      if (data) candidates.push(...data.map(r => r.payload));
+      const { data, error } = await supabaseClient.from('cloud_saves').select('payload,updated_at').eq('user_id', user.id);
+      if (error) throw new Error('Could not reach cloud saves: ' + error.message);
+      addCandidates(data, r => r.payload);
     }
-    const { data: named } = await supabaseClient.from('cloud_saves').select('payload,updated_at').eq('player_name', playerName).order('updated_at', { ascending: false });
-    if (named) named.forEach(r => { if (!candidates.includes(r.payload)) candidates.push(r.payload); });
-    const { data: legacy } = await supabaseClient.from('scores').select('judgments').eq('player_name', playerName).eq('song_name', '__CLOUD_SAVE__').order('created_at', { ascending: false });
-    if (legacy) legacy.forEach(r => { if (r.judgments && !candidates.includes(r.judgments)) candidates.push(r.judgments); });
+    const { data: named, error: namedErr } = await supabaseClient.from('cloud_saves').select('payload,updated_at').ilike('player_name', escapedName);
+    if (namedErr) throw new Error('Could not reach cloud saves: ' + namedErr.message);
+    addCandidates(named, r => r.payload);
+    const { data: legacy, error: legacyErr } = await supabaseClient.from('scores').select('judgments,created_at').eq('player_name', playerName).eq('song_name', '__CLOUD_SAVE__');
+    if (legacyErr) throw new Error('Could not reach cloud saves: ' + legacyErr.message);
+    addCandidates(legacy, r => r.judgments);
     if (candidates.length === 0) throw new Error('No cloud save found for this player');
+    candidates.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     statusEl.textContent = '⏳ Decrypting...';
-    let json = null;
-    for (const text of candidates) {
-      try { json = await decryptSaveData(text, password); break; } catch (e) {}
+    let parsed = null;
+    for (const c of candidates.slice(0, 8)) {
+      try {
+        const json = await decryptSaveData(c.text, password);
+        const p = JSON.parse(json);
+        if (p && typeof p === 'object') { parsed = p; break; }
+      } catch (e) {}
     }
-    if (json === null) throw new Error('Password does not match any cloud save');
-    const parsed = JSON.parse(json);
+    if (!parsed) throw new Error('Password does not match any cloud save');
     const migrated = migrateSaveData(parsed);
     if (parsed.a !== undefined) localStorage.setItem('rhythmPulseAchievements', JSON.stringify(migrated.a || {}));
     if (parsed.f !== undefined) localStorage.setItem('rhythmPulseFavorites', JSON.stringify(migrated.f || []));
