@@ -2059,7 +2059,7 @@ function getHitY() {
   // Keep the judgment line above the on-screen touch lanes on phones
   return touchLanesVisible ? Math.min(y, canvas.height - 234) : y;
 }
-function timeToY(time) { const currentTime = getCurrentTime() + gameState.audioOffset / 1000; const timeDiff = time - currentTime; const pixelsPerSecond = gameState.scrollSpeed * 60; return scrollDirection === 'upscroll' ? getHitY() + timeDiff * pixelsPerSecond : getHitY() - timeDiff * pixelsPerSecond; }
+function timeToY(time, now) { const currentTime = now !== undefined ? now : getCurrentTime() + gameState.audioOffset / 1000; const timeDiff = time - currentTime; const pixelsPerSecond = gameState.scrollSpeed * 60; return scrollDirection === 'upscroll' ? getHitY() + timeDiff * pixelsPerSecond : getHitY() - timeDiff * pixelsPerSecond; }
 
 function drawNoteShape(x, y, size, color, style, isHolding) {
   const half = size / 2;
@@ -2215,9 +2215,9 @@ function drawNotes() {
     }
     if (note.time > currentTime + visibleRange) break;
     
-    const y = timeToY(note.time); const x = Math.round(getLaneX(note.lane));
+    const y = timeToY(note.time, currentTime); const x = Math.round(getLaneX(note.lane));
     if (note.type === 'hold') {
-      const endY = timeToY(note.endTime);
+      const endY = timeToY(note.endTime, currentTime);
       const top = Math.min(y, endY), bottom = Math.max(y, endY);
       if (bottom < -size || top > canvas.height + size) continue;
     } else { if (y < -size * 3 || y > canvas.height + size) continue; }
@@ -2588,7 +2588,16 @@ function handleKeyPress(lane) {
   const tw = getCurrentTimingWindows();
   
   let closestTap = null, closestDist = Infinity;
-  for (const note of gameState.chart) {
+  const missWindow = tw.miss / 1000;
+  // The chart is time-sorted: binary search to the first candidate, then scan only the window
+  let lo = 0, hi = gameState.chart.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (gameState.chart[mid].time < currentTime - missWindow) lo = mid + 1; else hi = mid;
+  }
+  for (let i = lo; i < gameState.chart.length; i++) {
+    const note = gameState.chart[i];
+    if (note.time > currentTime + missWindow) break;
     if (note.lane !== lane || note.hit || note.missed || note.type !== 'tap') continue;
     const dist = Math.abs(note.time - currentTime);
     if (dist < closestDist) { closestDist = dist; closestTap = note; }
@@ -3038,7 +3047,7 @@ function showResults() {
   addStat('perfect', gameState.judgments.perfect);
   addStat('great', gameState.judgments.great);
   addStat('good', gameState.judgments.good);
-  addStat('score', gameState.score);
+  if (!gameState.usedPractice) addStat('score', gameState.score);
   addStat('playtime', duration);
   
   if (isNewHigh) addStat('high_score_streak', 1);
@@ -3049,10 +3058,10 @@ function showResults() {
   checkProgressiveAchievements('perfect', getStat('perfect'));
   checkProgressiveAchievements('great', getStat('great'));
   checkProgressiveAchievements('good', getStat('good'));
-  checkProgressiveAchievements('score', getStat('score'));
+  if (!gameState.usedPractice) checkProgressiveAchievements('score', getStat('score'));
   checkProgressiveAchievements('total_notes_hit', getStat('total_notes_hit'));
   checkProgressiveAchievements('playtime', getStat('playtime'));
-  checkProgressiveAchievements('combo', gameState.maxCombo);
+  if (!gameState.usedPractice) checkProgressiveAchievements('combo', gameState.maxCombo);
   checkProgressiveAchievements('high_score_streak', getStat('high_score_streak'));
   
   if (gameState.judgments.miss === 0 && totalNotes > 0) {
@@ -3328,7 +3337,7 @@ async function startGame(song, difficulty) {
     return;
   }
   
-  gameState.chart = song.charts[difficulty].map(n => ({...n}));
+  gameState.chart = song.charts[difficulty].map(n => ({...n})).sort((a, b) => a.time - b.time);
   
   activeModifiers = Array.from(document.querySelectorAll('.mod-btn.active')).map(b => b.dataset.mod);
   laneMapping = [...Array(currentLaneCount).keys()];
