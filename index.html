@@ -3422,7 +3422,7 @@ async function addSong(file, extraProps) {
       charts: song.charts,
       rawData: arrayBuffer,
       isFavorite: song.isFavorite,
-      fileName: file.name
+      fileName: file.name, audiusUrl: song.audiusUrl
     };
     saveSongToDB(dbData);
     
@@ -3594,7 +3594,7 @@ async function regenerateCharts(idx, btn) {
       duration: song.duration, bpm: song.bpm,
       beats: song.beats, charts: song.charts,
       rawData: song.rawData, isFavorite: song.isFavorite,
-      fileName: song.file?.name || song.name + '.mp3'
+      fileName: song.file?.name || song.name + '.mp3', audiusUrl: song.audiusUrl
     };
     saveSongToDB(dbData);
     addStat('regen_chart', 1);
@@ -3782,7 +3782,7 @@ async function importSongFile(file) {
         duration: newSong.duration, bpm: newSong.bpm,
         beats: newSong.beats, charts: newSong.charts,
         rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name
+        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
       };
       saveSongToDB(dbData);
     }
@@ -4605,7 +4605,7 @@ document.getElementById('loadAllSongsInput').addEventListener('change', async (e
         duration: newSong.duration, bpm: newSong.bpm,
         beats: newSong.beats, charts: newSong.charts,
         rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name
+        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
       };
       saveSongToDB(dbData);
       loaded++;
@@ -4670,7 +4670,7 @@ document.getElementById('loadEverythingInput').addEventListener('change', async 
         duration: newSong.duration, bpm: newSong.bpm,
         beats: newSong.beats, charts: newSong.charts,
         rawData: audioBuffer, isFavorite: newSong.isFavorite,
-        fileName: audioFile.name
+        fileName: audioFile.name, audiusUrl: newSong.audiusUrl
       };
       saveSongToDB(dbData);
       loadedSongs++;
@@ -5273,7 +5273,8 @@ initIndexedDB().then(() => {
           charts: saved.charts || {},
           rawData: saved.rawData,
           file: file,
-          isFavorite: saved.isFavorite || false
+          isFavorite: saved.isFavorite || false,
+          audiusUrl: saved.audiusUrl
         });
       }
     }
@@ -5290,7 +5291,7 @@ initIndexedDB().then(() => {
         for (const diff of ['easy', 'normal', 'hard', 'insane']) {
           song.charts[diff] = generateChart(song.beats, diff, song.duration);
         }
-        const dbData = { id: song.id, name: song.name, size: song.size, duration: song.duration, bpm: song.bpm, beats: song.beats, charts: song.charts, rawData: song.rawData, isFavorite: song.isFavorite, fileName: song.file?.name || song.name + '.mp3' };
+        const dbData = { id: song.id, name: song.name, size: song.size, duration: song.duration, bpm: song.bpm, beats: song.beats, charts: song.charts, rawData: song.rawData, isFavorite: song.isFavorite, audiusUrl: song.audiusUrl, fileName: song.file?.name || song.name + '.mp3' };
         saveSongToDB(dbData);
       } catch (err) {
         console.error('Auto-regen failed for', song.name, err);
