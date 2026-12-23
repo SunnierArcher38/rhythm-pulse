@@ -3245,7 +3245,7 @@ function copyScoreToClipboard() {
 }
 
 function hideResults() { document.getElementById('results').classList.remove('active'); updateTouchLanes(); }
-function showPause() { gameState.mode = 'paused'; pauseAudio(); document.getElementById('pause-overlay').classList.add('active'); updateTouchLanes(); }
+function showPause() { gameState.mode = 'paused'; pauseAudio(); gameState.activeKeys.fill(false); canvasTouchLanes.clear(); document.getElementById('pause-overlay').classList.add('active'); updateTouchLanes(); }
 function hidePause() { document.getElementById('pause-overlay').classList.remove('active'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); updateTouchLanes(); }
 
 function startCountdown() {
@@ -3264,8 +3264,9 @@ function startCountdown() {
       countdownEl.querySelector('.count-text').textContent = 'GO!';
       countdownEl.querySelector('.count-text').style.animation = 'countPop 0.5s ease-out';
       setTimeout(() => {
+        countdownEl.classList.remove('active');
         if (gameState.mode !== 'countdown') return; // cancelled by quit/restart/another start
-        countdownEl.classList.remove('active'); gameState.mode = 'playing'; updateTouchLanes(); gameState.songStartTime = getCurrentTime(); playAudio(0);
+        gameState.mode = 'playing'; updateTouchLanes(); gameState.songStartTime = getCurrentTime(); playAudio(0);
       }, 400);
       return;
     }
@@ -3880,8 +3881,9 @@ function isAudioFile(file) {
 document.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
   if (e.key === 'Escape') {
+    if (e.repeat) return;
     if (gameState.mode === 'playing') showPause();
-    else if (gameState.mode === 'paused') { hidePause(); gameState.mode = 'playing'; resumeAudio(); }
+    else if (gameState.mode === 'paused') { hidePause(); gameState.mode = 'playing'; resumeAudio(); updateTouchLanes(); }
     else if (gameState.mode === 'results') { document.getElementById('backBtn')?.click(); }
     return;
   }
