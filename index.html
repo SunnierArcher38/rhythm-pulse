@@ -5565,7 +5565,8 @@ async function ensureAuth() {
   if (!supabaseClient) return null;
   if (!authPromise) {
     authPromise = (async () => {
-      const { data: sess } = await supabaseClient.auth.getSession();
+      const { data: sess, error: sessErr } = await supabaseClient.auth.getSession();
+      if (sessErr) { console.warn('[Auth] Session check failed:', sessErr.message); return null; }
       if (sess && sess.session && sess.session.user) return sess.session.user;
       const { data, error } = await supabaseClient.auth.signInAnonymously();
       if (error) { console.warn('[Auth] Anonymous sign-in failed:', error.message); return null; }
@@ -5616,12 +5617,13 @@ async function cloudSave() {
     const user = await ensureAuth();
     if (!user) throw new Error('Could not sign in (offline?)');
     // Verify the password against this device's existing save before overwriting it
-    try {
-      const { data: prev } = await supabaseClient
+    {
+      const { data: prev, error: prevErr } = await supabaseClient
         .from('cloud_saves')
         .select('payload')
         .eq('user_id', user.id)
         .limit(1);
+      if (prevErr) throw new Error('Could not check existing cloud save: ' + prevErr.message);
       if (prev && prev.length && prev[0].payload) {
         try { await decryptSaveData(prev[0].payload, password); }
         catch (e) {
@@ -5630,7 +5632,7 @@ async function cloudSave() {
           return { error: 'wrong password' };
         }
       }
-    } catch (e) {}
+    }
     const { error } = await supabaseClient
       .from('cloud_saves')
       .upsert({
@@ -6666,7 +6668,7 @@ function syncAchievementsNow() {
       unlocked: unlockedIds,
       updated_at: new Date().toISOString()
     }).then(() => {}).catch(() => {});
-  });
+  }).catch(() => {});
 }
 
 function fetchAchievementLeaderboard() {
