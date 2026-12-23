@@ -1842,24 +1842,25 @@ function renderAchievements() {
 
 let achievementPopupQueue = [];
 let achievementPopupShowing = false;
+let achievementOverflow = 0;
 const ACHIEVEMENT_QUEUE_MAX = 6;
 
 function queueAchievementPopup(name, icon) {
+  if (achievementPopupQueue.length >= ACHIEVEMENT_QUEUE_MAX) { achievementOverflow++; return; }
   achievementPopupQueue.push({ name, icon });
-  // Coalesce the backlog so a first song can't flood the HUD for minutes
-  if (achievementPopupQueue.length > ACHIEVEMENT_QUEUE_MAX) {
-    let extra = 0;
-    while (achievementPopupQueue.length > ACHIEVEMENT_QUEUE_MAX) {
-      achievementPopupQueue.pop();
-      extra++;
-    }
-    achievementPopupQueue[ACHIEVEMENT_QUEUE_MAX - 1] = { name: `+${extra} more achievements`, icon: '🏆' };
-  }
   if (!achievementPopupShowing) processAchievementQueue();
 }
 
 function processAchievementQueue() {
-  if (achievementPopupQueue.length === 0) { achievementPopupShowing = false; return; }
+  if (achievementPopupQueue.length === 0) {
+    if (achievementOverflow > 0) {
+      achievementPopupQueue.push({ name: `+${achievementOverflow} more achievements`, icon: '🏆' });
+      achievementOverflow = 0;
+    } else {
+      achievementPopupShowing = false;
+      return;
+    }
+  }
   achievementPopupShowing = true;
   const { name, icon } = achievementPopupQueue.shift();
   const popup = document.getElementById('achievementPopup');
