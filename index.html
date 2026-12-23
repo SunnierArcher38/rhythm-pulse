@@ -42,7 +42,7 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 .ui-toggle-btn { position: fixed; top: 1rem; right: 1rem; z-index: 99999; width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--text-dim); font-size: 1.4rem; cursor: pointer; transition: all 0.2s var(--ease); display: flex; align-items: center; justify-content: center; }
 .ui-toggle-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); border-color: var(--pink); transform: scale(1.1); }
 #song-select.hidden { display: none; }
-#main-menu { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 90; }
+#main-menu { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 90; overflow-y: auto; padding: 1rem 0; }
 #main-menu.hidden { display: none; }
 .menu-logo { font-size: 4.5rem; font-weight: 900; background: linear-gradient(135deg, #ff6ba6, #c44dff, #6db4ff, #50fa7b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; letter-spacing: 4px; margin-bottom: 0.25rem; animation: titleFloat 3s ease-in-out infinite; filter: drop-shadow(0 0 30px rgba(196,77,255,0.3)); }
 .menu-subtitle { font-size: 0.85rem; color: var(--text-dimmer); letter-spacing: 6px; text-transform: uppercase; margin-bottom: 2.5rem; }
@@ -1499,7 +1499,7 @@ let practiceMode = false, practiceSpeed = 1.0, practiceLoopStart = 0, practiceLo
 let previewSource = null, previewPlaying = false, previewSong = null, previewStartTime = 0, previewPausedAt = 0, previewGainNode = null, previewLoop = false, previewShuffle = false, previewSpeed = 1, previewMuted = false, previousVolume = 80;
 let previewVirtualTime = 0, lastPreviewFrameTime = 0, previewRafId = 0;
 let autoplayEnabled = false, metronomeEnabled = false, laneHideEnabled = false, keyPressFXEnabled = true, beatZoomEnabled = true, nightcoreEnabled = false, diagnosticEnabled = false;
-let beatZoomValue = 0, beatZoomTarget = 0, lastBeatZoomTime = 0;
+let beatZoomValue = 0, beatZoomTarget = 0, lastBeatZoomTime = 0, lastDrainTime = 0;
 let comboZoomValue = 0, comboZoomTarget = 0, lastComboZoomTime = 0, lastComboMilestone = 0;
 let lastComboValue = 0, comboPopScale = 0, comboTickTime = 0;
 let activeModifiers = [];
@@ -1827,6 +1827,11 @@ function renderAchievements() {
   const unlockedCount = Object.keys(achievements).filter(k => achievements[k]).length;
   const totalCount = Object.keys(ACHIEVEMENTS).length;
   let html = `<div style="font-size:0.8rem;color:#888;text-align:center;margin-bottom:0.5rem;">${unlockedCount} / ${totalCount} unlocked</div>`;
+  if (unlockedCount === 0) {
+    html += '<div style="text-align:center;color:var(--text-dim);padding:1.5rem;font-size:0.85rem;line-height:1.6;">No achievements yet.<br>Play a song to start unlocking them!</div>';
+    list.innerHTML = html;
+    return;
+  }
   const catMap = {};
   for (const cat of ACHIEVEMENT_CATEGORIES) { catMap[cat.id] = cat; }
   for (const cat of ACHIEVEMENT_CATEGORIES) {
@@ -3298,7 +3303,7 @@ function startCountdown() {
       setTimeout(() => {
         countdownEl.classList.remove('active');
         if (gameState.mode !== 'countdown') return; // cancelled by quit/restart/another start
-        gameState.mode = 'playing'; updateTouchLanes(); gameState.songStartTime = getCurrentTime(); playAudio(0);
+        gameState.mode = 'playing'; updateTouchLanes(); if (practiceMode) document.getElementById('practicePanel').classList.add('active'); gameState.songStartTime = getCurrentTime(); playAudio(0);
       }, 400);
       return;
     }
@@ -3387,7 +3392,7 @@ async function startGame(song, difficulty) {
   gameState.noteIndex = 0; gameState.activeKeys = new Array(currentLaneCount).fill(false);
   gameState.keyHits = new Array(currentLaneCount).fill(0); gameState.keyReleaseTimes = new Array(currentLaneCount).fill(0); gameState.keyLastPressTimes = new Array(currentLaneCount).fill(0); gameState.countdownValue = 3;
   gameState.hitTimings = []; gameState.screenShake = 0; gameState.keyPressEffects = [];
-  gameState.currentAccuracy = 100; lastBeatZoomTime = -1; beatZoomValue = 0; beatZoomTarget = 0; comboZoomValue = 0; comboZoomTarget = 0; lastComboMilestone = 0;
+  gameState.currentAccuracy = 100; lastDrainTime = performance.now(); lastBeatZoomTime = -1; beatZoomValue = 0; beatZoomTarget = 0; comboZoomValue = 0; comboZoomTarget = 0; lastComboMilestone = 0;
   lastBeatZoomIdx = -1; lastNoteZoomTime = 0; metronomeDots = null; lastTrailSpawn = 0;
   practiceLoopStart = 0; practiceLoopEnd = 0; practiceLoopActive = false;
   document.getElementById('practiceLoopBtn')?.classList.remove('active-btn');
@@ -3530,6 +3535,7 @@ function updateSongList() {
       return `<span style="color:${ready ? '#4ade80' : '#555'};font-size:0.75rem;padding:0.1rem 0.4rem;background:${ready ? 'rgba(74,222,128,0.15)' : 'rgba(255,255,255,0.05)'};border-radius:4px;margin-right:3px;">${d.charAt(0).toUpperCase() + d.slice(1)}${ready ? ' ✓' : ''}</span>`;
     }).join('');
     item.innerHTML = `<div class="song-icon">♪</div><div class="song-info"><div class="song-name">${escapeHtml(song.name)} <span style="color:#c44dff;cursor:pointer;font-size:0.85rem;" class="preview-btn" data-idx="${originalIndex}">▶ Preview</span></div><div class="song-meta">${(song.size / 1024 / 1024).toFixed(1)} MB • <span class="song-bpm" data-orig-bpm="${Math.round(song.bpm || 140)}">${song.bpm ? Math.round(song.bpm) + ' BPM' : '? BPM'}</span> • ${formatTime(song.duration || 0)}</div><div class="song-diffs">${diffStatus}</div><div class="difficulty-select"><button class="diff-btn easy" data-song="${originalIndex}" data-diff="easy">Easy</button><button class="diff-btn normal" data-song="${originalIndex}" data-diff="normal">Normal</button><button class="diff-btn hard" data-song="${originalIndex}" data-diff="hard">Hard</button><button class="diff-btn insane" data-song="${originalIndex}" data-diff="insane">Insane</button></div></div><button class="song-regen-btn" data-idx="${originalIndex}" title="Regenerate charts with new BPM">🔄</button><button class="song-download-btn" data-idx="${originalIndex}" title="Download audio file">⬇️</button><button class="song-export-btn" data-idx="${originalIndex}" title="Export song with charts">📤</button><button class="song-delete-btn" data-idx="${originalIndex}" title="Delete song">🗑</button>`;
+    item.addEventListener('click', () => previewPlay(song));
     list.appendChild(item);
   }
   document.querySelectorAll('.preview-btn').forEach(el => {
@@ -3914,7 +3920,11 @@ dropZone.addEventListener('drop', (e) => {
 });
 
 document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (e.target && e.target.closest && e.target.closest('#fileDropZone')) return;
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+});
 
 fileInput.addEventListener('change', (e) => { const picked = Array.from(e.target.files); fileInput.value = ''; handleFiles(picked); });
 
@@ -3925,6 +3935,10 @@ function isAudioFile(file) {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const dd = document.getElementById('achievementsDropdown');
+    if (dd && dd.classList.contains('active')) { dd.classList.remove('active'); return; }
+  }
   if (e.key === 'Escape' && document.getElementById('settingsModal') && document.getElementById('settingsModal').classList.contains('active')) {
     document.getElementById('settingsModal').classList.remove('active');
     return;
@@ -4567,6 +4581,7 @@ function showSongSelectModal(mode) {
   songExportMode = mode || 'songs';
   const list = document.getElementById('songSelectList');
   list.innerHTML = '';
+  if (songs.length === 0) list.innerHTML = '<div style="text-align:center;color:var(--text-dim);padding:1rem;">No songs in your library yet</div>';
   for (let i = 0; i < songs.length; i++) {
     const s = songs[i];
     const size = (s.size / 1024 / 1024).toFixed(1);
@@ -4577,6 +4592,7 @@ function showSongSelectModal(mode) {
   }
   const confirmBtn = document.getElementById('confirmSongExport');
   confirmBtn.textContent = songExportMode === 'backup' ? 'Export Full Backup' : 'Export Selected';
+  confirmBtn.disabled = songs.length === 0;
   document.getElementById('songSelectModal').classList.add('active');
 }
 
@@ -4806,6 +4822,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', (e) => {
+  const dd = document.getElementById('achievementsDropdown');
+  if (dd && dd.classList.contains('active') && !e.target.closest('#achievementsDropdown') && e.target.id !== 'menuAchievements') dd.classList.remove('active');
   if (e.target === document.getElementById('keybindModal')) {
     if (keybindSnapshot) customKeys = keybindSnapshot;
     listeningForLane = null; invalidateLaneCache();
@@ -5302,6 +5320,13 @@ function gameLoop() {
   } else if (gameState.mode === 'playing') {
     updateHoldingNotes(); checkMissedNotes(); updateAutoplay(); updatePracticeLoop(); updateMetronome(); updateBeatZoom();
     updateAccuracyDisplay(); updateComboMilestones();
+    if (healthMode === 'drain') {
+      const nowMs = performance.now();
+      const drainDt = Math.min((nowMs - lastDrainTime) / 1000, 0.1);
+      lastDrainTime = nowMs;
+      gameState.health = Math.max(0, gameState.health - drainDt * 1.5);
+      if (gameState.health <= 0) endGame();
+    }
     drawDensityPreview();
     if (practiceMode) drawPracticeMinimap();
     if (isPlaying && getCurrentTime() >= getAudioDuration() + 2) finishSong();
@@ -5594,8 +5619,8 @@ async function cloudSave() {
   const playerName = getPlayerName();
   if (playerName === 'Anonymous') { return { error: 'Set a player name in settings first' }; }
   const password = getCloudPassword();
-  if (!password) { return { error: 'Enter an encryption password' }; }
   const statusEl = document.getElementById('cloudSaveStatus');
+  if (!password) { statusEl.textContent = 'Enter an encryption password first'; statusEl.style.color = '#ff4d4d'; return { error: 'Enter an encryption password' }; }
   statusEl.textContent = '⏳ Encrypting & uploading...';
   statusEl.style.color = 'rgba(255,255,255,0.5)';
   try {
@@ -5672,8 +5697,8 @@ async function cloudLoad() {
   const playerName = getPlayerName();
   if (playerName === 'Anonymous') { return { error: 'Set a player name in settings first' }; }
   const password = getCloudPassword();
-  if (!password) { return { error: 'Enter the encryption password' }; }
   const statusEl = document.getElementById('cloudSaveStatus');
+  if (!password) { statusEl.textContent = 'Enter an encryption password first'; statusEl.style.color = '#ff4d4d'; return { error: 'Enter the encryption password' }; }
   statusEl.textContent = '⏳ Downloading...';
   statusEl.style.color = 'rgba(255,255,255,0.5)';
   try {
