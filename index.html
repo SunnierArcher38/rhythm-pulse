@@ -3393,7 +3393,7 @@ function updateSongList() {
       const ready = charts[d];
       return `<span style="color:${ready ? '#4ade80' : '#555'};font-size:0.75rem;padding:0.1rem 0.4rem;background:${ready ? 'rgba(74,222,128,0.15)' : 'rgba(255,255,255,0.05)'};border-radius:4px;margin-right:3px;">${d.charAt(0).toUpperCase() + d.slice(1)}${ready ? ' ✓' : ''}</span>`;
     }).join('');
-    item.innerHTML = `<div class="song-icon">♪</div><div class="song-info"><div class="song-name">${song.name} <span style="color:#c44dff;cursor:pointer;font-size:0.85rem;" class="preview-btn" data-idx="${originalIndex}">▶ Preview</span></div><div class="song-meta">${(song.size / 1024 / 1024).toFixed(1)} MB • <span class="song-bpm" data-orig-bpm="${Math.round(song.bpm || 140)}">${song.bpm ? Math.round(song.bpm) + ' BPM' : '? BPM'}</span> • ${formatTime(song.duration || 0)}</div><div class="song-diffs">${diffStatus}</div><div class="difficulty-select"><button class="diff-btn easy" data-song="${originalIndex}" data-diff="easy">Easy</button><button class="diff-btn normal" data-song="${originalIndex}" data-diff="normal">Normal</button><button class="diff-btn hard" data-song="${originalIndex}" data-diff="hard">Hard</button><button class="diff-btn insane" data-song="${originalIndex}" data-diff="insane">Insane</button></div></div><button class="song-regen-btn" data-idx="${originalIndex}" title="Regenerate charts with new BPM">🔄</button><button class="song-download-btn" data-idx="${originalIndex}" title="Download audio file">⬇️</button><button class="song-export-btn" data-idx="${originalIndex}" title="Export song with charts">📤</button><button class="song-delete-btn" data-idx="${originalIndex}" title="Delete song">🗑</button>`;
+    item.innerHTML = `<div class="song-icon">♪</div><div class="song-info"><div class="song-name">${escapeHtml(song.name)} <span style="color:#c44dff;cursor:pointer;font-size:0.85rem;" class="preview-btn" data-idx="${originalIndex}">▶ Preview</span></div><div class="song-meta">${(song.size / 1024 / 1024).toFixed(1)} MB • <span class="song-bpm" data-orig-bpm="${Math.round(song.bpm || 140)}">${song.bpm ? Math.round(song.bpm) + ' BPM' : '? BPM'}</span> • ${formatTime(song.duration || 0)}</div><div class="song-diffs">${diffStatus}</div><div class="difficulty-select"><button class="diff-btn easy" data-song="${originalIndex}" data-diff="easy">Easy</button><button class="diff-btn normal" data-song="${originalIndex}" data-diff="normal">Normal</button><button class="diff-btn hard" data-song="${originalIndex}" data-diff="hard">Hard</button><button class="diff-btn insane" data-song="${originalIndex}" data-diff="insane">Insane</button></div></div><button class="song-regen-btn" data-idx="${originalIndex}" title="Regenerate charts with new BPM">🔄</button><button class="song-download-btn" data-idx="${originalIndex}" title="Download audio file">⬇️</button><button class="song-export-btn" data-idx="${originalIndex}" title="Export song with charts">📤</button><button class="song-delete-btn" data-idx="${originalIndex}" title="Delete song">🗑</button>`;
     list.appendChild(item);
   }
   document.querySelectorAll('.preview-btn').forEach(el => {
@@ -3982,6 +3982,7 @@ document.getElementById('fpsToggle').addEventListener('click', (e) => {
   showFPS = !showFPS; addStat('fps_toggle', 1); checkProgressiveAchievements('fps_toggle', getStat('fps_toggle'));
   e.target.textContent = showFPS ? 'ON' : 'OFF';
   e.target.classList.toggle('off', !showFPS);
+  localStorage.setItem('rhythmPulseShowFPS', showFPS ? '1' : '0');
 });
 document.getElementById('noteStyle').addEventListener('change', (e) => {
   addStat('note_style_changed', 1); checkProgressiveAchievements('note_style_changed', getStat('note_style_changed'));
@@ -4118,9 +4119,10 @@ document.getElementById('showTimingGraphBtn').addEventListener('click', () => {
 });
 
 (function loadSettings() {
-  showFPS = true;
-  document.getElementById('fpsToggle').textContent = 'ON';
-  document.getElementById('fpsToggle').classList.remove('off');
+  const fpsSaved = localStorage.getItem('rhythmPulseShowFPS');
+  showFPS = fpsSaved === null ? true : fpsSaved === '1';
+  document.getElementById('fpsToggle').textContent = showFPS ? 'ON' : 'OFF';
+  document.getElementById('fpsToggle').classList.toggle('off', !showFPS);
   const hs = localStorage.getItem('rhythmPulseHitSound');
   if (hs !== null) { hitSoundEnabled = hs === 'true'; const btn = document.getElementById('hitSoundToggle'); btn.textContent = hitSoundEnabled ? 'ON' : 'OFF'; btn.classList.toggle('off', !hitSoundEnabled); }
   const nc = localStorage.getItem('rhythmPulseNightcore');
@@ -4201,7 +4203,7 @@ async function searchMusic(query) {
         <div class="track-info">
           <div class="track-name">${escapeHtml(track.title)}</div>
           <div class="track-artist">${escapeHtml(track.user?.name || 'Unknown')}</div>
-          <div class="track-meta">${track.duration ? formatTime(track.duration) : ''} • ${track.genre || ''}</div>
+          <div class="track-meta">${track.duration ? formatTime(track.duration) : ''} • ${escapeHtml(track.genre || '')}</div>
         </div>
         <div class="track-actions">
           <button class="track-btn preview" data-stream="${streamUrl}" data-name="${escapeHtml(track.title)}">▶ Preview</button>
@@ -4346,7 +4348,7 @@ function showSongSelectModal(mode) {
     const size = (s.size / 1024 / 1024).toFixed(1);
     const item = document.createElement('label');
     item.className = 'song-select-item';
-    item.innerHTML = `<input type="checkbox" data-idx="${i}" checked><span class="song-name">${s.name}</span><span class="song-size">${size} MB</span>`;
+    item.innerHTML = `<input type="checkbox" data-idx="${i}" checked><span class="song-name">${escapeHtml(s.name)}</span><span class="song-size">${size} MB</span>`;
     list.appendChild(item);
   }
   const confirmBtn = document.getElementById('confirmSongExport');
