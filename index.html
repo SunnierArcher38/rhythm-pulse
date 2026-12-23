@@ -616,6 +616,10 @@ canvas { display: block; position: relative; z-index: 1; touch-action: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
 }
+@media (max-width: 768px) {
+  input[type="text"], input[type="password"], input[type="search"], textarea { font-size: 16px !important; }
+}
+button, a, input, select, textarea { touch-action: manipulation; }
 </style>
 <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -2572,7 +2576,7 @@ function drawDensityPreview() {
   barEl.style.height = (density * 100) + '%';
 }
 
-function handleKeyPress(lane) {
+function handleKeyPress(lane, forcedNote) {
   if (gameState.mode !== 'playing') return;
   gameState.activeKeys[lane] = true;
   gameState.justTapped[lane] = false;
@@ -2588,19 +2592,23 @@ function handleKeyPress(lane) {
   const tw = getCurrentTimingWindows();
   
   let closestTap = null, closestDist = Infinity;
-  const missWindow = tw.miss / 1000;
-  // The chart is time-sorted: binary search to the first candidate, then scan only the window
-  let lo = 0, hi = gameState.chart.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (gameState.chart[mid].time < currentTime - missWindow) lo = mid + 1; else hi = mid;
-  }
-  for (let i = lo; i < gameState.chart.length; i++) {
-    const note = gameState.chart[i];
-    if (note.time > currentTime + missWindow) break;
-    if (note.lane !== lane || note.hit || note.missed || note.type !== 'tap') continue;
-    const dist = Math.abs(note.time - currentTime);
-    if (dist < closestDist) { closestDist = dist; closestTap = note; }
+  if (forcedNote && !forcedNote.hit && !forcedNote.missed && forcedNote.type === 'tap') {
+    closestTap = forcedNote; closestDist = Math.abs(forcedNote.time - currentTime);
+  } else {
+    const missWindow = tw.miss / 1000;
+    // The chart is time-sorted: binary search to the first candidate, then scan only the window
+    let lo = 0, hi = gameState.chart.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (gameState.chart[mid].time < currentTime - missWindow) lo = mid + 1; else hi = mid;
+    }
+    for (let i = lo; i < gameState.chart.length; i++) {
+      const note = gameState.chart[i];
+      if (note.time > currentTime + missWindow) break;
+      if (note.lane !== lane || note.hit || note.missed || note.type !== 'tap') continue;
+      const dist = Math.abs(note.time - currentTime);
+      if (dist < closestDist) { closestDist = dist; closestTap = note; }
+    }
   }
   
   if (!closestTap || closestDist >= tw.miss / 1000) {
@@ -2803,10 +2811,11 @@ function updateAutoplay() {
   const currentTime = getCurrentTime() + gameState.audioOffset / 1000;
   const tw = getCurrentTimingWindows();
   for (const note of gameState.chart) {
-    if (note.hit || note.missed) continue;
+    if (note.hit || note.missed || note.completed || note.broken || note.activated) continue;
     const diff = note.time - currentTime;
+    if (diff > tw.marvelous / 1000) break;
     if (Math.abs(diff) < tw.marvelous / 1000) {
-      handleKeyPress(note.lane);
+      handleKeyPress(note.lane, note);
     }
   }
 }
@@ -4194,6 +4203,7 @@ document.getElementById('autoplayToggle').addEventListener('click', (e) => {
   e.target.textContent = autoplayEnabled ? 'ON' : 'OFF';
   e.target.classList.toggle('off', !autoplayEnabled);
   document.getElementById('autoplayIndicator').style.display = autoplayEnabled ? 'block' : 'none';
+  if (!autoplayEnabled) gameState.activeKeys.fill(false);
 });
 document.getElementById('nightcoreToggle').addEventListener('click', (e) => {
   const pos = getCurrentTime();
@@ -5699,7 +5709,7 @@ async function cloudLoad() {
     if (parsed.st !== undefined) localStorage.setItem('rhythmPulseAchievementStats', JSON.stringify(migrated.st || {}));
     if (migrated.s) {
       const s = migrated.s;
-      const map = { ao: 'rhythmPulseAudioOffset', ss: 'rhythmPulseScrollSpeed', ns: 'rhythmPulseNoteSize', vol: 'rhythmPulseVolume', lc: 'rhythmPulseLaneCount', hs: 'rhythmPulseHitSound', fps: 'rhythmPulseShowFPS', vis: 'rhythmPulseVisualizer', bz: 'rhythmPulseBeatZoom', nst: 'rhythmPulseNoteStyle', cs: 'rhythmPulseColorScheme', tw: 'rhythmPulseTimingWindow', sd: 'rhythmPulseScrollDirection', hm: 'rhythmPulseHealthMode', sp: 'rhythmPulseSpeedPreset', ck: 'rhythmPulseKeys', nm: 'rhythmPulsePlayerName' };
+      const map = { ao: 'rhythmPulseAudioOffset', ss: 'rhythmPulseScrollSpeed', ns: 'rhythmPulseNoteSize', vol: 'rhythmPulseVolume', lc: 'rhythmPulseLaneCount', hs: 'rhythmPulseHitSound', fps: 'rhythmPulseShowFPS', vis: 'rhythmPulseVisualizer', bz: 'rhythmPulseBeatZoom', nst: 'rhythmPulseNoteStyle', cs: 'rhythmPulseColorScheme', tw: 'rhythmPulseTimingWindow', sd: 'rhythmPulseScrollDirection', hm: 'rhythmPulseHealthMode', sp: 'rhythmPulseSpeedPreset', ck: 'rhythmPulseKeys' };
       Object.entries(s).forEach(([k, v]) => {
         if (v !== null && v !== undefined && map[k]) localStorage.setItem(map[k], v);
       });
